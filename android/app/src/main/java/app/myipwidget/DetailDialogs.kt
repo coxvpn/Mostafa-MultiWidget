@@ -125,6 +125,90 @@ object DetailDialogs {
         }.start()
     }
 
+    // ------------------------------------------------------------ the charging history
+    private fun fa(text: String): String = text.map { if (it in '0'..'9') '\u06F0' + (it - '0') else it }.joinToString("")
+
+    private fun clockText(ms: Long): String {
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = ms }
+        return fa(String.format(Locale.US, "%02d:%02d", cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE)))
+    }
+
+    private fun dayText(ms: Long): String {
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = ms }
+        val j = PersianDate.fromGregorian(cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH))
+        return fa(j.third.toString()) + " " + PersianDate.monthName(j.second)
+    }
+
+    private fun sameDay(a: Long, b: Long): Boolean {
+        val x = java.util.Calendar.getInstance().apply { timeInMillis = a }
+        val y = java.util.Calendar.getInstance().apply { timeInMillis = b }
+        return x.get(java.util.Calendar.YEAR) == y.get(java.util.Calendar.YEAR) && x.get(java.util.Calendar.DAY_OF_YEAR) == y.get(java.util.Calendar.DAY_OF_YEAR)
+    }
+
+    private fun durationText(activity: Activity, ms: Long): String {
+        val minutes = (ms / 60_000L).toInt()
+        return when {
+            minutes < 1 -> activity.getString(R.string.duration_under_minute)
+            minutes < 60 -> activity.getString(R.string.duration_minutes, fa(minutes.toString()))
+            minutes % 60 == 0 -> activity.getString(R.string.duration_hours, fa((minutes / 60).toString()))
+            else -> activity.getString(R.string.duration_hours_minutes, fa((minutes / 60).toString()), fa((minutes % 60).toString()))
+        }
+    }
+
+    private fun sourceText(activity: Activity, plugged: Int): String = when {
+        plugged and android.os.BatteryManager.BATTERY_PLUGGED_WIRELESS != 0 -> activity.getString(R.string.charge_type_wireless)
+        plugged and android.os.BatteryManager.BATTERY_PLUGGED_USB != 0 -> activity.getString(R.string.charge_type_usb)
+        plugged and android.os.BatteryManager.BATTERY_PLUGGED_AC != 0 -> activity.getString(R.string.charge_type_ac)
+        else -> activity.getString(R.string.charge_type_other)
+    }
+
+    /** The last 10 charges, the newest first; the one that is charging now says "Charging" and is completed when the charger is pulled out. */
+    fun showChargeLog(activity: Activity) {
+        ChargeLog.observe(activity.applicationContext, null, late = true)   // bring the history up to date first
+        val body = page(activity)
+        val sessions = ChargeLog.list(activity)
+        if (sessions.isEmpty()) body.addView(text(activity, activity.getString(R.string.charge_log_none), 14f))
+        val now = System.currentTimeMillis()
+        for (session in sessions) {
+            val gained = maxOf(session.to - session.from, 0)
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(activity, 8), 0, dp(activity, 8))
+            }
+            if (session.charging) {
+                row.addView(text(activity, activity.getString(R.string.charge_log_charging), 14f, true).apply { setTextColor(0xFF27AE60.toInt()) })
+                row.addView(text(activity, dayText(session.start) + "  " + clockText(session.start), 14f, true).apply { setPadding(0, dp(activity, 2), 0, 0) })
+                row.addView(text(activity, activity.getString(R.string.charge_log_line_now, fa(session.from.toString()), fa(session.to.toString()), fa(gained.toString())), 13f).apply { setPadding(0, dp(activity, 2), 0, 0) })
+                row.addView(text(activity, durationText(activity, now - session.start) + "  \u2022  " + sourceText(activity, session.source), 12f, alpha = 0.7f).apply { setPadding(0, dp(activity, 2), 0, 0) })
+            } else {
+                val range = dayText(session.start) + "  " + clockText(session.start) + "  \u2192  " +
+                    (if (sameDay(session.start, session.end)) "" else dayText(session.end) + "  ") + clockText(session.end)
+                row.addView(text(activity, range, 14f, true))
+                row.addView(text(activity, activity.getString(R.string.charge_log_line, fa(session.from.toString()), fa(session.to.toString()), fa(gained.toString())), 13f).apply { setPadding(0, dp(activity, 2), 0, 0) })
+                row.addView(text(activity, durationText(activity, session.end - session.start) + "  \u2022  " + sourceText(activity, session.source), 12f, alpha = 0.7f).apply { setPadding(0, dp(activity, 2), 0, 0) })
+            }
+            body.addView(row)
+            body.addView(View(activity).apply { setBackgroundColor(0x22808080) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1))
+        }
+        val finished = sessions.filter { !it.charging }
+        if (finished.isNotEmpty()) {
+            val average = finished.map { maxOf(it.to - it.from, 0) }.average()
+            body.addView(text(activity, activity.getString(R.string.charge_log_summary, fa(finished.size.toString()), fa(Math.round(average).toString())), 12f, alpha = 0.7f).apply {
+                setPadding(0, dp(activity, 10), 0, 0)
+            })
+        }
+        open(activity, activity.getString(R.string.charge_log_title), body, activity.getString(R.string.charge_log_clear)) {
+            AlertDialog.Builder(activity)
+                .setMessage(R.string.charge_log_clear_ask)
+                .setPositiveButton(R.string.charge_log_clear) { _, _ ->
+                    ChargeLog.clear(activity)
+                    android.widget.Toast.makeText(activity, R.string.charge_log_cleared, android.widget.Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+    }
+
     // ------------------------------------------------------------ the last 7 days of data use
     fun showWeek(activity: Activity, onGrant: () -> Unit) {
         val body = page(activity)

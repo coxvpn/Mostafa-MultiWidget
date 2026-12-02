@@ -281,4 +281,21 @@
     </string-array>
     <string name="icon_style_button">Icon beside the clock: %1$s</string>
     <string name="icon_style_title">Icon beside the clock</string>
+    <string name="charge_log_title">Charging history</string>
+    <string name="charge_log_none">No charge recorded yet. From this version on, every time you plug in and pull out the charger a row is added here (the last 10 charges are kept).</string>
+    <string name="charge_log_charging">⚡ Charging</string>
+    <string name="charge_log_line">Plugged at %1$s%% → pulled at %2$s%% (+%3$s%%)</string>
+    <string name="charge_log_line_now">Plugged at %1$s%% → now %2$s%% (+%3$s%%)</string>
+    <string name="charge_log_summary">%1$s finished charges • average +%2$s%% each • the last 10 are kept</string>
+    <string name="charge_log_clear">Clear</string>
+    <string name="charge_log_clear_ask">Clear the whole charging history?</string>
+    <string name="charge_log_cleared">Charging history cleared</string>
+    <string name="charge_type_ac">Charger</string>
+    <string name="charge_type_usb">USB</string>
+    <string name="charge_type_wireless">Wireless</string>
+    <string name="charge_type_other">Unknown</string>
+    <string name="duration_under_minute">Under 1 minute</string>
+    <string name="duration_minutes">%1$s min</string>
+    <string name="duration_hours">%1$s h</string>
+    <string name="duration_hours_minutes">%1$s h %2$s min</string>
 </resources>

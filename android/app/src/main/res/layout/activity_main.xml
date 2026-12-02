@@ -43,7 +43,7 @@
       <TextView android:id="@+id/rate_trend" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:gravity="end" android:textDirection="ltr" android:textSize="13sp" android:textStyle="bold" android:visibility="gone"/>
     </LinearLayout>
     <FrameLayout android:layout_width="12dp" android:layout_height="1dp"/>
-    <LinearLayout android:id="@+id/card_battery" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:background="@drawable/card_bg" android:orientation="vertical" android:padding="14dp">
+    <LinearLayout android:id="@+id/card_battery" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:background="@drawable/card_bg" android:orientation="vertical" android:padding="14dp" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground">
       <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔋" android:textSize="16sp"/>
         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="end" android:text="@string/card_battery" android:textSize="14sp" android:textStyle="bold"/>

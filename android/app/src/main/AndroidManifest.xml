@@ -60,6 +60,20 @@
             android:name=".AzanReceiver"
             android:exported="false" />
 
+        <receiver android:name=".BatteryHistoryReceiver" android:exported="true">
+
+            <intent-filter>
+
+                <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
+
+                <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
+
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+
+            </intent-filter>
+
+        </receiver>
+
         <receiver
             android:name=".IpWidget"
             android:exported="true">

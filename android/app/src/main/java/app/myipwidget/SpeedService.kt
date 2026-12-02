@@ -64,6 +64,7 @@ class SpeedService : Service() {
     private val batteryReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             Alerts.checkCharge(applicationContext, intent)
+            ChargeLog.observe(applicationContext, intent)
         }
     }
     private var batteryWatched = false
@@ -122,6 +123,7 @@ class SpeedService : Service() {
             if (!batteryWatched) {
                 try {
                     registerReceiver(batteryReceiver, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                    ChargeLog.observe(applicationContext, null, late = true)
                     batteryWatched = true
                 } catch (e: Exception) { }
             }

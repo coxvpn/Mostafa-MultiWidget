@@ -279,4 +279,21 @@
     </string-array>
     <string name="icon_style_button">نوع نمایش آیکون کنار ساعت: %1$s</string>
     <string name="icon_style_title">نوع نمایش آیکون کنار ساعت</string>
+    <string name="charge_log_title">تاریخچه شارژ</string>
+    <string name="charge_log_none">هنوز شارژی ثبت نشده. از این نسخه به بعد، هر بار شارژر را بزنید و بکشید یک ردیف اینجا اضافه می‌شود (۱۰ شارژ آخر نگه داشته می‌شود).</string>
+    <string name="charge_log_charging">⚡ در حال شارژ (Charging)</string>
+    <string name="charge_log_line">وصل در %1$s٪ ← کشیده در %2$s٪ (+%3$s٪)</string>
+    <string name="charge_log_line_now">وصل در %1$s٪ ← الان %2$s٪ (+%3$s٪)</string>
+    <string name="charge_log_summary">%1$s شارژ کامل‌شده • میانگین +%2$s٪ هر بار • ۱۰ شارژ آخر نگه داشته می‌شود</string>
+    <string name="charge_log_clear">پاک کردن</string>
+    <string name="charge_log_clear_ask">همه‌ی تاریخچه‌ی شارژ پاک شود؟</string>
+    <string name="charge_log_cleared">تاریخچه‌ی شارژ پاک شد</string>
+    <string name="charge_type_ac">شارژر</string>
+    <string name="charge_type_usb">USB</string>
+    <string name="charge_type_wireless">بی‌سیم</string>
+    <string name="charge_type_other">نامشخص</string>
+    <string name="duration_under_minute">کمتر از ۱ دقیقه</string>
+    <string name="duration_minutes">%1$s دقیقه</string>
+    <string name="duration_hours">%1$s ساعت</string>
+    <string name="duration_hours_minutes">%1$s ساعت و %2$s دقیقه</string>
 </resources>

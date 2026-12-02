@@ -77,6 +77,7 @@ class MainActivity : Activity() {
         refreshButton = findViewById(R.id.refresh)
         refreshButton.setOnClickListener { refresh() }
         findViewById<View>(R.id.card_rate).setOnClickListener { DetailDialogs.showPrices(this) }
+        findViewById<View>(R.id.card_battery).setOnClickListener { DetailDialogs.showChargeLog(this) }
         findViewById<View>(R.id.card_top_apps).setOnClickListener {
             DetailDialogs.showTopApps(this) { grantUsage.performClick() }
         }
@@ -608,6 +609,7 @@ class MainActivity : Activity() {
         super.onResume()
         handleOpen(intent)
         quietUpdateCheck()
+        ChargeLog.observe(applicationContext, null, late = true)
         // coming back from the usage-access settings page: use the new permission
         if (waitingUsage) {
             waitingUsage = false
