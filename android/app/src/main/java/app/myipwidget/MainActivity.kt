@@ -672,6 +672,7 @@ class MainActivity : Activity() {
             lines.add(getString(R.string.charge_off, info.level))
         }
         lines.add(getString(R.string.charge_temp, temp))
+        BatteryHealth.shortText(this)?.let { lines.add(it) }
         box.text = lines.joinToString("\n")
     }
 

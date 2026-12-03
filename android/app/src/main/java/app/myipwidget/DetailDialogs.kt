@@ -162,14 +162,76 @@ object DetailDialogs {
         else -> activity.getString(R.string.charge_type_other)
     }
 
-    /** The last 10 charges, the newest first; the one that is charging now says "Charging" and is completed when the charger is pulled out. */
+    private fun faNum(value: Double): String = fa(String.format(Locale.US, "%.1f", value)).replace('.', '\u066B')
+
+    private fun section(activity: Activity, title: String): TextView =
+        text(activity, title, 15f, true).apply { setTextColor(0xFF8AB4F8.toInt()); setPadding(0, dp(activity, 14), 0, dp(activity, 4)) }
+
+    private fun gapText(activity: Activity, gap: ChargeStats.Gap, ofText: Int): String =
+        activity.getString(ofText, fa(gap.fromLevel.toString()), fa(gap.toLevel.toString()), durationText(activity, gap.ms), faNum(gap.perHour))
+
+    /**
+     * The charging history: the battery's health, the habit of charging, the use between charges, and the last 10 charges
+     * (the newest first; the one that is charging now says "Charging" and is completed when the charger is pulled out).
+     */
     fun showChargeLog(activity: Activity) {
         ChargeLog.observe(activity.applicationContext, null, late = true)   // bring the history up to date first
         val body = page(activity)
         val sessions = ChargeLog.list(activity)
-        if (sessions.isEmpty()) body.addView(text(activity, activity.getString(R.string.charge_log_none), 14f))
+        val finished = sessions.filter { !it.charging }
         val now = System.currentTimeMillis()
-        for (session in sessions) {
+
+        // 1) the health of the battery: only what this phone tells
+        BatteryHealth.read(activity)?.let { h ->
+            val lines = ArrayList<String>()
+            val state = when (h.state) {
+                android.os.BatteryManager.BATTERY_HEALTH_GOOD -> R.string.bh_good
+                android.os.BatteryManager.BATTERY_HEALTH_OVERHEAT -> R.string.bh_overheat
+                android.os.BatteryManager.BATTERY_HEALTH_DEAD -> R.string.bh_dead
+                android.os.BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> R.string.bh_overvoltage
+                android.os.BatteryManager.BATTERY_HEALTH_COLD -> R.string.bh_cold
+                android.os.BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> R.string.bh_failure
+                else -> 0
+            }
+            if (state != 0) lines.add(activity.getString(R.string.bh_state, activity.getString(state)))
+            h.soh?.let { lines.add(activity.getString(R.string.bh_soh, fa(it.toString()))) }
+            h.cycles?.let { lines.add(activity.getString(R.string.bh_cycles, fa(it.toString()))) }
+            h.capacityMah?.let { lines.add(activity.getString(R.string.bh_capacity, fa(it.toString()))) }
+            h.tempC?.let { lines.add(activity.getString(R.string.bh_temp, faNum(it))) }
+            if (lines.isNotEmpty()) {
+                body.addView(section(activity, activity.getString(R.string.bh_title)).apply { setPadding(0, dp(activity, 4), 0, dp(activity, 4)) })
+                lines.forEach { body.addView(text(activity, it, 13f).apply { setPadding(0, dp(activity, 1), 0, dp(activity, 1)) }) }
+                body.addView(text(activity, activity.getString(R.string.bh_note), 11f, alpha = 0.65f).apply { setPadding(0, dp(activity, 4), 0, 0) })
+            }
+        }
+
+        // 2) the habit of charging (from the finished charges in the history)
+        ChargeStats.habit(finished)?.let { habit ->
+            body.addView(section(activity, activity.getString(R.string.habit_title)))
+            body.addView(text(activity, activity.getString(R.string.habit_line, fa(habit.start.toString()), fa(habit.end.toString()), fa(habit.count.toString())), 13f))
+            if (habit.tips and 1 != 0) body.addView(text(activity, activity.getString(R.string.habit_tip_high), 13f).apply { setTextColor(0xFFE0A100.toInt()); setPadding(0, dp(activity, 4), 0, 0) })
+            if (habit.tips and 2 != 0) body.addView(text(activity, activity.getString(R.string.habit_tip_low), 13f).apply { setTextColor(0xFFE0A100.toInt()); setPadding(0, dp(activity, 4), 0, 0) })
+            if (habit.tips == 0) body.addView(text(activity, activity.getString(R.string.habit_tip_ok), 13f).apply { setTextColor(0xFF27AE60.toInt()); setPadding(0, dp(activity, 4), 0, 0) })
+            body.addView(text(activity, activity.getString(R.string.habit_general), 11f, alpha = 0.65f).apply { setPadding(0, dp(activity, 4), 0, 0) })
+        }
+
+        // 3) the use between charges: how fast the battery went down, and how long it lasts at that speed
+        val gaps = (0 until sessions.size).mapNotNull { ChargeStats.gapBefore(sessions, it) }
+        val levelNow = ChargeInfo.read(activity)?.level
+        val sinceLast = if (levelNow != null) ChargeStats.gapNow(sessions, levelNow, now) else null
+        val average = ChargeStats.averagePerHour(gaps)
+        if (average != null || sinceLast != null) {
+            body.addView(section(activity, activity.getString(R.string.drain_title)))
+            if (sinceLast != null) body.addView(text(activity, gapText(activity, sinceLast, R.string.drain_since), 13f))
+            if (average != null) {
+                body.addView(text(activity, activity.getString(R.string.drain_average, faNum(average), fa(Math.round(100.0 / average).toString())), 13f).apply { setPadding(0, dp(activity, 3), 0, 0) })
+            }
+        }
+
+        // 4) the last 10 charges
+        body.addView(section(activity, activity.getString(R.string.charge_log_title)))
+        if (sessions.isEmpty()) body.addView(text(activity, activity.getString(R.string.charge_log_none), 14f))
+        for ((index, session) in sessions.withIndex()) {
             val gained = maxOf(session.to - session.from, 0)
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -187,13 +249,15 @@ object DetailDialogs {
                 row.addView(text(activity, activity.getString(R.string.charge_log_line, fa(session.from.toString()), fa(session.to.toString()), fa(gained.toString())), 13f).apply { setPadding(0, dp(activity, 2), 0, 0) })
                 row.addView(text(activity, durationText(activity, session.end - session.start) + "  \u2022  " + sourceText(activity, session.source), 12f, alpha = 0.7f).apply { setPadding(0, dp(activity, 2), 0, 0) })
             }
+            ChargeStats.gapBefore(sessions, index)?.let { gap ->
+                row.addView(text(activity, gapText(activity, gap, R.string.drain_gap), 12f, alpha = 0.7f).apply { setPadding(0, dp(activity, 2), 0, 0) })
+            }
             body.addView(row)
             body.addView(View(activity).apply { setBackgroundColor(0x22808080) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1))
         }
-        val finished = sessions.filter { !it.charging }
         if (finished.isNotEmpty()) {
-            val average = finished.map { maxOf(it.to - it.from, 0) }.average()
-            body.addView(text(activity, activity.getString(R.string.charge_log_summary, fa(finished.size.toString()), fa(Math.round(average).toString())), 12f, alpha = 0.7f).apply {
+            val averageGain = finished.map { maxOf(it.to - it.from, 0) }.average()
+            body.addView(text(activity, activity.getString(R.string.charge_log_summary, fa(finished.size.toString()), fa(Math.round(averageGain).toString())), 12f, alpha = 0.7f).apply {
                 setPadding(0, dp(activity, 10), 0, 0)
             })
         }
