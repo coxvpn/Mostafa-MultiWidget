@@ -674,6 +674,11 @@ class MainActivity : Activity() {
         lines.add(getString(R.string.charge_temp, temp))
         BatteryHealth.shortText(this)?.let { lines.add(it) }
         box.text = lines.joinToString("\n")
+        val last = DetailDialogs.lastChargeLines(this)
+        findViewById<TextView>(R.id.last_charge).apply {
+            text = if (last.isEmpty()) getString(R.string.charge_card_none) else last.joinToString("\n")
+            alpha = if (last.isEmpty()) 0.6f else 1f
+        }
     }
 
     /** The seven-day chart: the system's numbers are read off the main thread. */

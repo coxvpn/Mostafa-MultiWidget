@@ -323,4 +323,7 @@
     <string name="drain_since">Since the last charge: %1$s%% → %2$s%% in %3$s (%4$s%% an hour)</string>
     <string name="drain_gap">Before this charge: %1$s%% → %2$s%% in %3$s (%4$s%% an hour)</string>
     <string name="drain_average">Average: about %1$s%% an hour; at this rate a full battery lasts about %2$s hours.</string>
+    <string name="charge_card_now">⚡ Charging: from %1$s%% (now %2$s%%) since %3$s</string>
+    <string name="charge_card_last">Last charge (%1$s): plugged at %2$s%% → pulled at %3$s%% (+%4$s%%) • %5$s</string>
+    <string name="charge_card_none">No charge recorded yet; it appears here after the first charge</string>
 </resources>

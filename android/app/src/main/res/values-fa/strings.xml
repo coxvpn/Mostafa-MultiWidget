@@ -321,4 +321,7 @@
     <string name="drain_since">از آخرین شارژ: %1$s٪ ← %2$s٪ در %3$s (%4$s٪ در ساعت)</string>
     <string name="drain_gap">قبل از این شارژ: %1$s٪ ← %2$s٪ در %3$s (%4$s٪ در ساعت)</string>
     <string name="drain_average">میانگین: حدود %1$s٪ در ساعت؛ با این مصرف یک باتری کامل حدود %2$s ساعت دوام می‌آورد.</string>
+    <string name="charge_card_now">⚡ در حال شارژ: از %1$s٪ (الان %2$s٪) از ساعت %3$s</string>
+    <string name="charge_card_last">آخرین شارژ (%1$s): وصل در %2$s٪ ← کشیده در %3$s٪ (+%4$s٪) • %5$s</string>
+    <string name="charge_card_none">هنوز شارژی ثبت نشده؛ بعد از اولین شارژ اینجا می‌آید</string>
 </resources>

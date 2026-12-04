@@ -33,24 +33,24 @@
     <TextView android:id="@+id/azan_now" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:maxLines="2" android:textSize="15sp" android:textStyle="bold"/>
   </LinearLayout>
 
-  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:layoutDirection="ltr" android:orientation="horizontal">
-    <LinearLayout android:id="@+id/card_rate" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:background="@drawable/card_bg" android:orientation="vertical" android:padding="14dp">
-      <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="$" android:textSize="16sp" android:textStyle="bold" android:alpha="0.7"/>
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="end" android:text="@string/card_dollar" android:textSize="14sp" android:textStyle="bold"/>
-      </LinearLayout>
-      <TextView android:id="@+id/rate_now" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="end" android:maxLines="1" android:textDirection="ltr" android:textSize="22sp" android:textStyle="bold"/>
-      <TextView android:id="@+id/rate_trend" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:gravity="end" android:textDirection="ltr" android:textSize="13sp" android:textStyle="bold" android:visibility="gone"/>
-    </LinearLayout>
-    <FrameLayout android:layout_width="12dp" android:layout_height="1dp"/>
-    <LinearLayout android:id="@+id/card_battery" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:background="@drawable/card_bg" android:orientation="vertical" android:padding="14dp" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:layoutDirection="ltr" android:orientation="vertical">
+    
+    
+    
+  <LinearLayout android:id="@+id/card_battery" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/card_bg" android:orientation="vertical" android:padding="14dp" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground">
       <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🔋" android:textSize="16sp"/>
         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="end" android:text="@string/card_battery" android:textSize="14sp" android:textStyle="bold"/>
       </LinearLayout>
-      <TextView android:id="@+id/charge_now" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="end" android:lineSpacingExtra="2dp" android:textSize="13sp"/>
-    </LinearLayout>
-  </LinearLayout>
+      <TextView android:id="@+id/charge_now" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="end" android:lineSpacingExtra="2dp" android:textSize="13sp"/><FrameLayout android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="8dp" android:background="@drawable/line_soft"/><TextView android:id="@+id/last_charge" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="end" android:lineSpacingExtra="2dp" android:textSize="13sp"/>
+    </LinearLayout><FrameLayout android:layout_width="1dp" android:layout_height="12dp"/><LinearLayout android:id="@+id/card_rate" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/card_bg" android:orientation="vertical" android:padding="14dp">
+      <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="$" android:textSize="16sp" android:textStyle="bold" android:alpha="0.7"/>
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="end" android:text="@string/card_dollar" android:textSize="14sp" android:textStyle="bold"/>
+      </LinearLayout>
+      <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="horizontal" android:gravity="center_vertical"><TextView android:id="@+id/rate_trend" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp" android:gravity="start|center_vertical" android:textDirection="ltr" android:textSize="13sp" android:textStyle="bold" android:visibility="gone" android:layout_marginEnd="12dp"/><TextView android:id="@+id/rate_now" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginTop="0dp" android:gravity="end" android:maxLines="1" android:textDirection="ltr" android:textSize="22sp" android:textStyle="bold" android:layout_weight="1"/></LinearLayout>
+      
+    </LinearLayout></LinearLayout>
 
   <LinearLayout android:id="@+id/ip_card" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="@drawable/card_bg" android:orientation="vertical" android:padding="14dp">
     <LinearLayout android:id="@+id/ip_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_horizontal" android:orientation="vertical">

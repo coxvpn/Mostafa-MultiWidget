@@ -162,6 +162,25 @@ object DetailDialogs {
         else -> activity.getString(R.string.charge_type_other)
     }
 
+    /** For the battery card: the charge that is going on now (if any) and the last finished one, from the history. */
+    fun lastChargeLines(activity: Activity): List<String> {
+        val sessions = ChargeLog.list(activity)
+        val lines = ArrayList<String>()
+        sessions.firstOrNull { it.charging }?.let { now ->
+            lines.add(activity.getString(R.string.charge_card_now, fa(now.from.toString()), fa(now.to.toString()), clockText(now.start)))
+        }
+        sessions.firstOrNull { !it.charging }?.let { last ->
+            val gained = maxOf(last.to - last.from, 0)
+            lines.add(
+                activity.getString(
+                    R.string.charge_card_last, dayText(last.start) + " " + clockText(last.start),
+                    fa(last.from.toString()), fa(last.to.toString()), fa(gained.toString()), durationText(activity, last.end - last.start),
+                ),
+            )
+        }
+        return lines
+    }
+
     private fun faNum(value: Double): String = fa(String.format(Locale.US, "%.1f", value)).replace('.', '\u066B')
 
     private fun section(activity: Activity, title: String): TextView =
