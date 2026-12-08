@@ -66,12 +66,6 @@ object Prefs {
     }
 
     /** One short line only: no weather / volume text under the speed. */
-    fun compactNotice(context: Context) = prefs(context).getBoolean("compact_notice", false)
-
-    fun setCompactNotice(context: Context, value: Boolean) {
-        prefs(context).edit().putBoolean("compact_notice", value).apply()
-    }
-
 
     /** Background style of the widget: 0 follows the phone (light / dark), then dark, light, glass, blue, green. */
     fun theme(context: Context) = prefs(context).getInt("theme", 0).coerceIn(0, 5)

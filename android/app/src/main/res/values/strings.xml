@@ -39,7 +39,6 @@
     <string name="widget_help">One tap, then confirm on the question the phone shows. You can resize the widget by long-pressing it.</string>
     <string name="pin_unsupported">This phone cannot add it from here. Long-press the home screen, choose Widgets, then Mostafa MultiWidget.</string>
     <string name="notice_help">Shows the live speed (and the country letters) as small icons beside the clock. The phone always lists such an icon in the pull-down panel too; use the last button to set it to silent or minimized there.</string>
-    <string name="compact_notice">Compact: keep the panel entry as short as possible</string>
     <string name="notice_settings">Phone settings for this notification</string>
     <string name="label_wifi">Wi-Fi</string>
     <string name="label_sim">SIM</string>

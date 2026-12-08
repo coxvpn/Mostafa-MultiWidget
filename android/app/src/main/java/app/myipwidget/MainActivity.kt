@@ -291,13 +291,6 @@ class MainActivity : Activity() {
         }
         findViewById<Button>(R.id.about).setOnClickListener { showAbout() }
         findViewById<Button>(R.id.add_widget).setOnClickListener { addWidget() }
-        findViewById<CheckBox>(R.id.check_compact).apply {
-            isChecked = Prefs.compactNotice(this@MainActivity)
-            setOnCheckedChangeListener { _, checked ->
-                Prefs.setCompactNotice(this@MainActivity, checked)
-                SpeedService.sync(this@MainActivity)
-            }
-        }
         findViewById<Button>(R.id.notice_settings).setOnClickListener { openNoticeSettings() }
         // master switch: when off, the notification bar shows nothing and the other choices are greyed out
         findViewById<CheckBox>(R.id.check_notice_enabled).apply {
@@ -839,7 +832,7 @@ class MainActivity : Activity() {
     /** The choices under the master switch can only be changed while it is on. */
     private fun noticeDependants(enabled: Boolean) {
         for (id in intArrayOf(
-            R.id.check_speed_notice, R.id.check_flag_notice, R.id.check_compact, R.id.check_notice_temp,
+            R.id.check_speed_notice, R.id.check_flag_notice, R.id.check_notice_temp,
             R.id.check_notice_date, R.id.check_notice_rate, R.id.check_notice_usage, R.id.check_notice_prayer,
         )) {
             findViewById<View>(id).isEnabled = enabled

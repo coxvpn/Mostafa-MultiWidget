@@ -326,7 +326,6 @@ class SpeedService : Service() {
      */
     private fun buildMain(): Notification {
         val speedOn = Prefs.showSpeedNotice(this)
-        val compact = Prefs.compactNotice(this)
         // the lines stand in the order they were ticked in the settings
         val keys = Prefs.noticeOrder(this)
         fun longOf(key: String): String = when (key) {
@@ -409,7 +408,7 @@ class SpeedService : Service() {
             .setWhen(System.currentTimeMillis())   // the newest one of its kind: Android ranks by this time
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(open())
-        if (!compact && expanded.isNotEmpty()) {
+        if (expanded.isNotEmpty()) {
             builder.setContentText(collapsed)
             val styled = android.text.SpannableString(expanded)
             val at = if (datePersian.isEmpty()) -1 else expanded.indexOf(datePersian)
