@@ -37,7 +37,7 @@ object IpLookup {
                 useCaches = false
                 // no kept-alive connections: a half-closed one would sit in CLOSE_WAIT until it is reused
                 setRequestProperty("Connection", "close")
-                setRequestProperty("User-Agent", "Mostafa-MultiWidget-Android/1.21.40")
+                setRequestProperty("User-Agent", "Mostafa-MultiWidget-Android/1.21.9")
             }
             if (conn.responseCode == 200) {
                 conn.inputStream.use { readLimited(it, limit) }
@@ -156,9 +156,7 @@ object IpLookup {
     }
 
     private val IRAN_OPERATOR = Regex(
-        "\\b(iran|irancell|rightel|shatel|asiatech|parsonline|pars online|mokhaberat|hamrah|" +
-            "mci|tci|mobinnet|hiweb|afranet|respina|pishgaman|datak|sabanet|zitel|fanap|" +
-            "nedagostar|telecommunication company|mobile communication|data communication)\\b",
+        "\\b(iran|irancell|rightel|shatel|asiatech|parsonline|pars online|mokhaberat|hamrah)\\b",
         RegexOption.IGNORE_CASE,
     )
 
@@ -200,18 +198,6 @@ object IpLookup {
         }
     }
 
-    private fun lookupFreeIpApi(ip: String): IpInfo? {
-        val body = httpGet("https://freeipapi.com/api/json/$ip") ?: return null
-        return try {
-            val d = JSONObject(body)
-            val code = cleanCode(d.optString("countryCode"))
-            if (code.isEmpty()) return null
-            IpInfo(ip, clean(d.optString("countryName")), code, clean(d.optString("cityName")), clean(d.optString("asnOrganization")))
-        } catch (e: Exception) {
-            null
-        }
-    }
-
     /**
      * Location databases are guesses by IP range, and one of them can place an Iranian range abroad. So several are
      * asked: an Iranian operator in the ISP field of any of them settles it; otherwise the country most of them agree on.
@@ -221,10 +207,6 @@ object IpLookup {
         if (usable.isEmpty()) return opinions.firstOrNull() ?: IpInfo(ip, "", "", "", "")
         val iranian = usable.firstOrNull { IRAN_OPERATOR.containsMatchIn(it.isp) }
         if (iranian != null) return if (iranian.code == "IR") iranian else IpInfo(ip, "Iran", "IR", "", iranian.isp)
-        // Iranian ranges are often registered abroad (Germany is the usual wrong answer),
-        // while a foreign VPN address being placed in Iran is rare. So one database saying
-        // Iran outweighs the others saying somewhere else.
-        usable.firstOrNull { it.code == "IR" }?.let { return it }
         val votes = usable.groupingBy { it.code }.eachCount()
         val most = votes.values.maxOrNull() ?: 0
         return usable.first { votes[it.code] == most }   // a tie: the first database asked
@@ -237,17 +219,16 @@ object IpLookup {
         val quick = lookupSelf()
         val ip = quick?.ip ?: fetchIp() ?: return null
         val known = decided
-        if (known != null && known.first == ip && System.currentTimeMillis() - known.second < 3600_000L) return known.third
+        if (known != null && known.first == ip && System.currentTimeMillis() - known.second < 6 * 3600_000L) return known.third
         val opinions = ArrayList<IpInfo>()
         if (quick != null) opinions.add(quick)
         // the other databases are asked at the same time (a few seconds at most)
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(3)
         try {
             val tasks = listOf(
                 java.util.concurrent.Callable<IpInfo?> { lookupIpApiCo(ip) },
                 java.util.concurrent.Callable<IpInfo?> { lookupIpInfo(ip) },
                 java.util.concurrent.Callable<IpInfo?> { lookupGeoJs(ip) },
-                java.util.concurrent.Callable<IpInfo?> { lookupFreeIpApi(ip) },
             )
             for (future in pool.invokeAll(tasks, 6, java.util.concurrent.TimeUnit.SECONDS)) {
                 try {
@@ -273,27 +254,12 @@ object IpLookup {
             .putString("city", info.city)
             .putString("isp", info.isp)
             .putBoolean("failed", false)
-            .putLong("at", System.currentTimeMillis())
             .apply()
     }
 
     /** The last lookup found nothing (no connection, or no service answered). */
     fun markFailed(context: Context) {
         context.getSharedPreferences("cache", Context.MODE_PRIVATE).edit().putBoolean("failed", true).apply()
-    }
-
-    /**
-     * The network changed (VPN on/off, Wi-Fi lost, internet validation lost), so the saved
-     * country belongs to the old connection. Hide it at once instead of showing the old flag
-     * until the new lookup answers - that lookup can take many seconds when the net is dead.
-     * The next successful save() clears this again.
-     */
-    fun invalidate(context: Context) = markFailed(context)
-
-    /** How old the saved country is; Long.MAX_VALUE when there is none. */
-    fun cacheAgeMs(context: Context): Long {
-        val at = context.getSharedPreferences("cache", Context.MODE_PRIVATE).getLong("at", 0L)
-        return if (at == 0L) Long.MAX_VALUE else System.currentTimeMillis() - at
     }
 
     /** No connection, or the last lookup failed: the saved country must not be shown as if it were current. */
