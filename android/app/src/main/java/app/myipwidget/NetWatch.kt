@@ -110,6 +110,11 @@ object NetWatch {
                 NetworkCapabilities.TRANSPORT_VPN,
             )
             for (t in transports) if (caps.hasTransport(t)) kinds.append(t)
+            // Losing (or gaining) validated internet is a real change too: Wi-Fi can stay
+            // connected to the router while the internet behind it is gone, and a VPN tunnel
+            // can stay up while its server stops carrying traffic. Without this the old flag
+            // stayed on screen because the network itself never "changed".
+            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) kinds.append('v')
             parts.add("$network:$kinds")
         }
         parts.sort()

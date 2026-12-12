@@ -42,6 +42,7 @@ class SpeedService : Service() {
     private var down = 0.0
     private var up = 0.0
     private var ticks = 0
+    private var lastIpCheck = 0L
     private var flagShown: String? = null
     private var asForeground = false
     // far in the future and fixed: the system lists the newest notification first, so this one stays on top
@@ -51,6 +52,9 @@ class SpeedService : Service() {
         private fun changed() {
             val app = applicationContext
             if (NetWatch.networkChanged(app)) {
+                // the saved flag is from the old connection (VPN just went off, net just
+                // dropped): drop it at once so the next tick does not redraw the old flag
+                IpLookup.invalidate(app)
                 IpWidget.refresh(app, force = true)
                 NetWatch.scheduleLater(app, 8000)
             }
@@ -74,7 +78,10 @@ class SpeedService : Service() {
             if (!running) return
             try {
                 measure()
-                if (ticks % 20 == 0) refreshExtras()
+                if (ticks % 20 == 0) {
+                    refreshExtras()
+                    checkIp()
+                }
                 ticks++
                 render()
             } catch (e: Exception) {
@@ -213,6 +220,31 @@ class SpeedService : Service() {
                 busy.set(false)
             }
         }.start()
+    }
+
+    /**
+     * Safety net for the flag, checked every 20 seconds. The network callback is the fast
+     * path, but it can be missed (app killed, event consumed too early, VPN server changed
+     * without a network change); without this the notification redrew the saved flag forever.
+     */
+    private fun checkIp() {
+        val app = applicationContext
+        val now = System.currentTimeMillis()
+        if (NetWatch.networkChanged(app)) {
+            IpLookup.invalidate(app)
+            lastIpCheck = now
+            IpWidget.refresh(app, force = true)
+            NetWatch.scheduleLater(app, 8000)
+            return
+        }
+        if (now - lastIpCheck < 60_000L) return
+        val offline = IpLookup.isOffline(app)
+        val stale = IpLookup.cacheAgeMs(app) > 5 * 60_000L
+        // back online after a failure, or the flag is simply old: look again (at most once a minute)
+        if ((offline && NetWatch.isOnline(app)) || (!offline && stale)) {
+            lastIpCheck = now
+            IpWidget.refresh(app, force = true)
+        }
     }
 
     // ------------------------------------------------------------------ showing

@@ -610,6 +610,10 @@ class MainActivity : Activity() {
         }
         showExtras()
         updateExtras()
+        // coming back to the app (e.g. after turning the VPN off in another app) must not
+        // keep the old flag: show the current cached/offline state and look the IP up again
+        show(IpLookup.cachedDisplay(this))
+        if (System.currentTimeMillis() - lastRefreshStarted > 20_000L) refresh()
         showClockMode()
         loadChart()
         loadTopApps()
@@ -1026,6 +1030,7 @@ class MainActivity : Activity() {
     }
 
     private var lastUpdated = 0L
+    private var lastRefreshStarted = 0L
 
     /** "Updated: just now" / "5 min ago" at the top of the first page. */
     private fun updateAge() {
@@ -1037,6 +1042,7 @@ class MainActivity : Activity() {
 
     private fun refresh() {
         val app = applicationContext
+        lastRefreshStarted = System.currentTimeMillis()
         refreshButton.isEnabled = false
         Thread {
             val info = if (NetWatch.isOnline(app)) IpLookup.fetch() else null

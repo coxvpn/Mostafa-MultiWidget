@@ -51,6 +51,9 @@ class IpWidget : AppWidgetProvider() {
                     return
                 }
                 if (NetWatch.networkChanged(context)) {
+                    // the saved flag is from the old connection: drop it now, do not
+                    // keep showing it while the new lookup is still running
+                    IpLookup.invalidate(context)
                     val pending = goAsync()
                     refresh(context, force = true) { pending.finish() }
                     NetWatch.scheduleLater(context, 8000)
@@ -118,6 +121,7 @@ class IpWidget : AppWidgetProvider() {
             done: () -> Unit = {},
         ) {
             val app = context.applicationContext
+            if (!NetWatch.isOnline(app)) IpLookup.invalidate(app)
             render(app, describeCached(app), busy = true)
 
             // One lookup at a time: when the net is bad, piling up more would only hold more sockets open.
