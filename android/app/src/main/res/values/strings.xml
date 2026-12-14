@@ -56,6 +56,11 @@
     <string name="azan_fajr">صبح</string>
     <string name="azan_dhuhr">ظهر</string>
     <string name="azan_maghrib">مغرب</string>
+    <string name="azan_asr">Asr</string>
+    <string name="azan_isha">Isha</string>
+    <string name="home_usage_title">Today usage</string>
+    <string name="gold_line">18k gold gram: %1$s Toman</string>
+    <string name="widget_row">➕ Add the widget to the home screen</string>
     <string name="notice_azan">اذان %1$s %2$s (%3$s مانده)</string>
     <string name="show_aqi">Show the air quality (AQI)</string>
     <string name="show_prayer">Show the time left to the next prayer call (Shia times, uses the chosen city)</string>

@@ -54,6 +54,11 @@
     <string name="azan_fajr">صبح</string>
     <string name="azan_dhuhr">ظهر</string>
     <string name="azan_maghrib">مغرب</string>
+    <string name="azan_asr">عصر</string>
+    <string name="azan_isha">عشا</string>
+    <string name="home_usage_title">مصرف امروز</string>
+    <string name="gold_line">گرم ۱۸: %1$s تومان</string>
+    <string name="widget_row">➕ افزودن ویجت به صفحه‌ی اصلی</string>
     <string name="notice_azan">اذان %1$s %2$s (%3$s مانده)</string>
     <string name="show_aqi">نمایش شاخص آلودگی هوا (AQI)</string>
     <string name="show_prayer">نمایش مانده تا اذان بعدی (وقت شیعه، با شهر انتخاب‌شده)</string>

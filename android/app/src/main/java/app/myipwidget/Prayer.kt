@@ -15,6 +15,7 @@ data class Azan(val nameRes: Int, val time: Long)
 object Prayer {
     private const val FAJR_ANGLE = 17.7
     private const val MAGHRIB_ANGLE = 4.5
+    private const val ISHA_ANGLE = 14.0
 
     private fun rad(d: Double) = Math.toRadians(d)
     private fun deg(r: Double) = Math.toDegrees(r)
@@ -62,6 +63,15 @@ object Prayer {
         return midDay(jd, t) + (if (before) -v else v)
     }
 
+    /** Afternoon (Asr): the sun's height when a shadow is as long as the thing plus its noon shadow. */
+    private fun asrTime(jd: Double, lat: Double, t: Double): Double {
+        val decl = sun(jd + t)[0]
+        val altitude = deg(Math.atan(1.0 / (1.0 + Math.tan(rad(Math.abs(lat - decl))))))
+        val x = (Math.sin(rad(altitude)) - Math.sin(rad(decl)) * Math.sin(rad(lat))) /
+            (Math.cos(rad(decl)) * Math.cos(rad(lat)))
+        return midDay(jd, t) + deg(Math.acos(x.coerceIn(-1.0, 1.0))) / 15.0
+    }
+
     /** Dawn, noon and sunset of one day, as hours of the local clock. */
     private fun hours(year: Int, month: Int, day: Int, lat: Double, lon: Double, zone: Double): DoubleArray {
         val jd = julian(year, month, day) - lon / (15.0 * 24.0)
@@ -78,6 +88,37 @@ object Prayer {
     }
 
     private val NAMES = intArrayOf(R.string.azan_fajr, R.string.azan_dhuhr, R.string.azan_maghrib)
+    private val NAMES5 = intArrayOf(
+        R.string.azan_fajr, R.string.azan_dhuhr, R.string.azan_asr, R.string.azan_maghrib, R.string.azan_isha,
+    )
+
+    /** Today's five prayer times for the chosen city (صبح، ظهر، عصر، مغرب، عشا), or empty without a city. */
+    fun today(context: Context): List<Azan> {
+        val lat = Prefs.cityLat(context) ?: return emptyList()
+        val lon = Prefs.cityLon(context) ?: return emptyList()
+        val base = Calendar.getInstance()
+        val zone = base.timeZone.getOffset(base.timeInMillis) / 3600000.0
+        val jd = julian(base.get(Calendar.YEAR), base.get(Calendar.MONTH) + 1, base.get(Calendar.DAY_OF_MONTH)) - lon / (15.0 * 24.0)
+        var fajr = 5.0
+        var dhuhr = 12.0
+        var asr = 15.0
+        var maghrib = 18.0
+        var isha = 19.0
+        repeat(2) {
+            fajr = angleTime(jd, lat, FAJR_ANGLE, fajr / 24.0, true)
+            dhuhr = midDay(jd, dhuhr / 24.0)
+            asr = asrTime(jd, lat, asr / 24.0)
+            maghrib = angleTime(jd, lat, MAGHRIB_ANGLE, maghrib / 24.0, false)
+            isha = angleTime(jd, lat, ISHA_ANGLE, isha / 24.0, false)
+        }
+        val shift = zone - lon / 15.0
+        val midnight = (base.clone() as Calendar).apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        return listOf(fajr, dhuhr, asr, maghrib, isha).mapIndexed { i, h ->
+            Azan(NAMES5[i], midnight + Math.round((h + shift) * 3600000.0))
+        }
+    }
 
     /** The calls of the day that [base] falls in, in time order. */
     private fun day(base: Calendar, lat: Double, lon: Double): List<Azan> {

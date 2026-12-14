@@ -22,6 +22,22 @@ object DetailDialogs {
             this.alpha = alpha
         }
 
+    /** A bordered card with a soft shadow, so each section stands apart from the page in both themes. */
+    private fun card(activity: Activity): LinearLayout = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundResource(R.drawable.card_bg)
+        elevation = dp(activity, 3).toFloat()
+        setPadding(dp(activity, 16), dp(activity, 12), dp(activity, 16), dp(activity, 12))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = dp(activity, 12) }
+    }
+
+    private fun divider(activity: Activity): View = View(activity).apply {
+        setBackgroundResource(R.drawable.line_soft)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 1))
+    }
+
     private fun page(activity: Activity): LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(activity, 20), dp(activity, 8), dp(activity, 20), dp(activity, 4))
@@ -46,11 +62,12 @@ object DetailDialogs {
         fun render(p: Prices) {
             body.removeAllViews()
             if (p.isEmpty()) { body.addView(text(activity, activity.getString(R.string.prices_none), 14f)); return }
-            p.updated?.let { body.addView(text(activity, activity.getString(R.string.prices_updated, it), 12f, alpha = 0.7f)) }
+            p.updated?.let { body.addView(text(activity, activity.getString(R.string.prices_updated, it), 12f, alpha = 0.85f)) }
             for (group in p.groups) {
                 if (group.lines.isEmpty()) continue
                 body.addView(text(activity, activity.getString(group.titleRes), 15f, true).apply { setPadding(0, dp(activity, 14), 0, dp(activity, 4)) })
-                for (line in group.lines) {
+                for ((lineIndex, line) in group.lines.withIndex()) {
+                    if (lineIndex > 0) body.addView(divider(activity))
                     val row = LinearLayout(activity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         setPadding(0, dp(activity, 5), 0, dp(activity, 5))
@@ -220,7 +237,7 @@ object DetailDialogs {
             if (lines.isNotEmpty()) {
                 body.addView(section(activity, activity.getString(R.string.bh_title)).apply { setPadding(0, dp(activity, 4), 0, dp(activity, 4)) })
                 lines.forEach { body.addView(text(activity, it, 13f).apply { setPadding(0, dp(activity, 1), 0, dp(activity, 1)) }) }
-                body.addView(text(activity, activity.getString(R.string.bh_note), 11f, alpha = 0.65f).apply { setPadding(0, dp(activity, 4), 0, 0) })
+                body.addView(text(activity, activity.getString(R.string.bh_note), 11f, alpha = 0.85f).apply { setPadding(0, dp(activity, 4), 0, 0) })
             }
         }
 
@@ -231,7 +248,7 @@ object DetailDialogs {
             if (habit.tips and 1 != 0) body.addView(text(activity, activity.getString(R.string.habit_tip_high), 13f).apply { setTextColor(0xFFE0A100.toInt()); setPadding(0, dp(activity, 4), 0, 0) })
             if (habit.tips and 2 != 0) body.addView(text(activity, activity.getString(R.string.habit_tip_low), 13f).apply { setTextColor(0xFFE0A100.toInt()); setPadding(0, dp(activity, 4), 0, 0) })
             if (habit.tips == 0) body.addView(text(activity, activity.getString(R.string.habit_tip_ok), 13f).apply { setTextColor(0xFF27AE60.toInt()); setPadding(0, dp(activity, 4), 0, 0) })
-            body.addView(text(activity, activity.getString(R.string.habit_general), 11f, alpha = 0.65f).apply { setPadding(0, dp(activity, 4), 0, 0) })
+            body.addView(text(activity, activity.getString(R.string.habit_general), 11f, alpha = 0.85f).apply { setPadding(0, dp(activity, 4), 0, 0) })
         }
 
         // 3) the use between charges: how fast the battery went down, and how long it lasts at that speed
@@ -260,23 +277,23 @@ object DetailDialogs {
                 row.addView(text(activity, activity.getString(R.string.charge_log_charging), 14f, true).apply { setTextColor(0xFF27AE60.toInt()) })
                 row.addView(text(activity, dayText(session.start) + "  " + clockText(session.start), 14f, true).apply { setPadding(0, dp(activity, 2), 0, 0) })
                 row.addView(text(activity, activity.getString(R.string.charge_log_line_now, fa(session.from.toString()), fa(session.to.toString()), fa(gained.toString())), 13f).apply { setPadding(0, dp(activity, 2), 0, 0) })
-                row.addView(text(activity, durationText(activity, now - session.start) + "  \u2022  " + sourceText(activity, session.source), 12f, alpha = 0.7f).apply { setPadding(0, dp(activity, 2), 0, 0) })
+                row.addView(text(activity, durationText(activity, now - session.start) + "  \u2022  " + sourceText(activity, session.source), 12f, alpha = 0.85f).apply { setPadding(0, dp(activity, 2), 0, 0) })
             } else {
                 val range = dayText(session.start) + "  " + clockText(session.start) + "  \u2192  " +
                     (if (sameDay(session.start, session.end)) "" else dayText(session.end) + "  ") + clockText(session.end)
                 row.addView(text(activity, range, 14f, true))
                 row.addView(text(activity, activity.getString(R.string.charge_log_line, fa(session.from.toString()), fa(session.to.toString()), fa(gained.toString())), 13f).apply { setPadding(0, dp(activity, 2), 0, 0) })
-                row.addView(text(activity, durationText(activity, session.end - session.start) + "  \u2022  " + sourceText(activity, session.source), 12f, alpha = 0.7f).apply { setPadding(0, dp(activity, 2), 0, 0) })
+                row.addView(text(activity, durationText(activity, session.end - session.start) + "  \u2022  " + sourceText(activity, session.source), 12f, alpha = 0.85f).apply { setPadding(0, dp(activity, 2), 0, 0) })
             }
             ChargeStats.gapBefore(sessions, index)?.let { gap ->
-                row.addView(text(activity, gapText(activity, gap, R.string.drain_gap), 12f, alpha = 0.7f).apply { setPadding(0, dp(activity, 2), 0, 0) })
+                row.addView(text(activity, gapText(activity, gap, R.string.drain_gap), 12f, alpha = 0.85f).apply { setPadding(0, dp(activity, 2), 0, 0) })
             }
             body.addView(row)
             body.addView(View(activity).apply { setBackgroundColor(0x22808080) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1))
         }
         if (finished.isNotEmpty()) {
             val averageGain = finished.map { maxOf(it.to - it.from, 0) }.average()
-            body.addView(text(activity, activity.getString(R.string.charge_log_summary, fa(finished.size.toString()), fa(Math.round(averageGain).toString())), 12f, alpha = 0.7f).apply {
+            body.addView(text(activity, activity.getString(R.string.charge_log_summary, fa(finished.size.toString()), fa(Math.round(averageGain).toString())), 12f, alpha = 0.85f).apply {
                 setPadding(0, dp(activity, 10), 0, 0)
             })
         }
@@ -355,7 +372,7 @@ object DetailDialogs {
         val body = page(activity)
         val chart = LineChart(activity).apply { textColor = 0xFF888888.toInt() }
         val stats = text(activity, "", 14f, true)
-        val note = text(activity, activity.getString(R.string.rate_dialog_note), 12f, alpha = 0.7f)
+        val note = text(activity, activity.getString(R.string.rate_dialog_note), 12f, alpha = 0.85f)
         body.addView(chart, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 170)))
         stats.layoutDirection = View.LAYOUT_DIRECTION_LTR
         stats.gravity = Gravity.CENTER
@@ -409,7 +426,10 @@ object DetailDialogs {
 
     private fun fillForecast(activity: Activity, body: LinearLayout, forecast: Forecast) {
         if (forecast.hours.isNotEmpty()) {
-            body.addView(text(activity, activity.getString(R.string.forecast_hourly), 14f, true))
+            val hourlyCard = card(activity)
+            hourlyCard.addView(text(activity, activity.getString(R.string.forecast_hourly), 15f, true).apply {
+                setTextColor(0xFF3D6FE0.toInt())
+            })
             val strip = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -419,12 +439,12 @@ object DetailDialogs {
                 val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
                 // the strip runs left to right: "now" first at the left, later hours to the right
                 val label = if (index == 0) activity.getString(R.string.weather_now_label) else hour.label
-                column.addView(text(activity, label, 11f, index == 0, if (index == 0) 1f else 0.7f).apply { gravity = Gravity.CENTER })
+                column.addView(text(activity, label, 11f, index == 0, if (index == 0) 1f else 0.85f).apply { gravity = Gravity.CENTER })
                 column.addView(text(activity, Weather.symbol(hour.code), 22f).apply { gravity = Gravity.CENTER })
                 column.addView(text(activity, hour.temp.toString() + "\u00B0", 14f, true).apply { gravity = Gravity.CENTER })
                 strip.addView(column, LinearLayout.LayoutParams(dp(activity, 54), LinearLayout.LayoutParams.WRAP_CONTENT))
             }
-            body.addView(HorizontalScrollView(activity).apply {
+            hourlyCard.addView(HorizontalScrollView(activity).apply {
                 isHorizontalScrollBarEnabled = false
                 // the app is RTL, which would start this strip scrolled to its right end
                 // (the latest hour); force LTR so "now" is visible first at the left
@@ -432,11 +452,17 @@ object DetailDialogs {
                 addView(strip)
                 post { scrollTo(0, 0) }
             })
+            body.addView(hourlyCard)
         }
         if (forecast.days.isNotEmpty()) {
-            body.addView(text(activity, activity.getString(R.string.forecast_daily), 14f, true))
+            val dailyCard = card(activity)
+            dailyCard.addView(text(activity, activity.getString(R.string.forecast_daily), 15f, true).apply {
+                setTextColor(0xFF3D6FE0.toInt())
+                setPadding(0, 0, 0, dp(activity, 4))
+            })
             val names = activity.resources.getStringArray(R.array.day_short)
-            for (day in forecast.days) {
+            for ((dayIndex, day) in forecast.days.withIndex()) {
+                if (dayIndex > 0) dailyCard.addView(divider(activity))
                 val row = LinearLayout(activity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -444,14 +470,15 @@ object DetailDialogs {
                     setPadding(0, dp(activity, 6), 0, dp(activity, 6))
                 }
                 row.addView(text(activity, names[day.weekday % 7], 14f, true), LinearLayout.LayoutParams(dp(activity, 56), LinearLayout.LayoutParams.WRAP_CONTENT))
-                row.addView(text(activity, day.label, 13f, alpha = 0.7f), LinearLayout.LayoutParams(dp(activity, 56), LinearLayout.LayoutParams.WRAP_CONTENT))
+                row.addView(text(activity, day.label, 13f, alpha = 0.85f), LinearLayout.LayoutParams(dp(activity, 56), LinearLayout.LayoutParams.WRAP_CONTENT))
                 row.addView(text(activity, Weather.symbol(day.code), 20f), LinearLayout.LayoutParams(dp(activity, 40), LinearLayout.LayoutParams.WRAP_CONTENT))
                 row.addView(
                     text(activity, "\u25B2" + day.max + "\u00B0   \u25BC" + day.min + "\u00B0", 14f, true).apply { gravity = Gravity.END },
                     LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
                 )
-                body.addView(row)
+                dailyCard.addView(row)
             }
+            body.addView(dailyCard)
         }
     }
 
@@ -463,7 +490,7 @@ object DetailDialogs {
         val chart = UsageChart(activity)
         chart.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 150))
         body.addView(chart)
-        val legend = text(activity, activity.getString(R.string.forecast_loading), 12f, alpha = 0.75f)
+        val legend = text(activity, activity.getString(R.string.forecast_loading), 12f, alpha = 0.88f)
         body.addView(legend)
         body.addView(section(activity, activity.getString(R.string.card_battery)))
         val info = ChargeInfo.read(activity)
@@ -530,24 +557,18 @@ object DetailDialogs {
                 age.ifEmpty { null },
             ).joinToString(" \u00B7 ")
             if (updatedLine.isNotEmpty()) {
-                body.addView(text(activity, updatedLine, 12f, alpha = 0.7f).apply { setPadding(0, 0, 0, dp(activity, 4)) })
+                body.addView(text(activity, updatedLine, 12f, alpha = 0.85f).apply { setPadding(0, 0, 0, dp(activity, 4)) })
             }
             if (p.isEmpty()) { body.addView(text(activity, activity.getString(R.string.prices_none), 14f)); return }
             val order = listOf(R.string.prices_currency, R.string.prices_gold, R.string.prices_coin)
             for (group in p.groups.sortedBy { order.indexOf(it.titleRes).let { i -> if (i < 0) order.size else i } }) {
                 if (group.lines.isEmpty()) continue
-                val card = LinearLayout(activity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setBackgroundResource(R.drawable.card_bg)
-                    setPadding(dp(activity, 16), dp(activity, 12), dp(activity, 16), dp(activity, 12))
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-                    ).apply { topMargin = dp(activity, 12) }
-                }
+                val card = card(activity)
                 card.addView(text(activity, activity.getString(group.titleRes), 16f, true).apply {
                     setTextColor(0xFF3D6FE0.toInt())
                 })
-                for (line in group.lines) {
+                for ((lineIndex, line) in group.lines.withIndex()) {
+                    if (lineIndex > 0) card.addView(divider(activity))
                     val row = LinearLayout(activity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
@@ -594,14 +615,7 @@ object DetailDialogs {
      *  (one value recorded per day on this phone, so those two fill up over time). */
     private fun dollarChartCard(activity: Activity): LinearLayout {
         Rate.seedToday(activity)
-        val card = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.card_bg)
-            setPadding(dp(activity, 16), dp(activity, 12), dp(activity, 16), dp(activity, 12))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(activity, 12) }
-        }
+        val card = card(activity)
         card.addView(text(activity, activity.getString(R.string.prices_chart_button), 16f, true).apply {
             setTextColor(0xFF3D6FE0.toInt())
         })
@@ -611,7 +625,7 @@ object DetailDialogs {
             gravity = Gravity.CENTER
             setPadding(0, dp(activity, 8), 0, dp(activity, 2))
         }
-        val note = text(activity, "", 12f, alpha = 0.7f).apply { gravity = Gravity.CENTER }
+        val note = text(activity, "", 12f, alpha = 0.85f).apply { gravity = Gravity.CENTER }
         var mode = 0   // 0 daily, 1 weekly, 2 monthly
         val selector = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -625,7 +639,7 @@ object DetailDialogs {
                 else -> Rate.savedHistory(activity).takeLast(30)
             }
             for ((i, b) in modeButtons.withIndex()) {
-                b.alpha = if (i == mode) 1f else 0.55f
+                b.alpha = if (i == mode) 1f else 0.7f
                 b.setTypeface(b.typeface, if (i == mode) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             }
             if (values.size < 2) {
@@ -678,6 +692,7 @@ object DetailDialogs {
         val head = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.drawable.card_c0)
+            elevation = dp(activity, 3).toFloat()
             setPadding(dp(activity, 16), dp(activity, 16), dp(activity, 16), dp(activity, 16))
         }
         head.addView(text(activity, Prefs.cityName(activity), 15f, true))
@@ -696,7 +711,7 @@ object DetailDialogs {
             head.addView(text(
                 activity,
                 activity.getString(R.string.weather_range, Math.round(cached.max), Math.round(cached.min)),
-                14f, alpha = 0.85f,
+                14f, alpha = 0.9f,
             ))
             if (cached.aqi >= 0) {
                 head.addView(text(activity, activity.getString(R.string.weather_aqi, cached.aqi), 14f, alpha = 0.85f).apply {
@@ -705,7 +720,7 @@ object DetailDialogs {
             }
             val age = ageText()
             if (age.isNotEmpty()) {
-                head.addView(text(activity, age, 12f, alpha = 0.7f).apply { setPadding(0, dp(activity, 6), 0, 0) })
+                head.addView(text(activity, age, 12f, alpha = 0.85f).apply { setPadding(0, dp(activity, 6), 0, 0) })
             }
         }
         body.addView(head)
@@ -729,16 +744,10 @@ object DetailDialogs {
                 forecast.sunrise?.let { details.add(activity.getString(R.string.weather_sunrise, it)) }
                 forecast.sunset?.let { details.add(activity.getString(R.string.weather_sunset, it)) }
                 if (details.isNotEmpty()) {
-                    val card = LinearLayout(activity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setBackgroundResource(R.drawable.card_bg)
-                        setPadding(dp(activity, 16), dp(activity, 12), dp(activity, 16), dp(activity, 12))
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-                        ).apply { topMargin = dp(activity, 12) }
-                    }
-                    for (line in details) {
-                        card.addView(text(activity, line, 15f).apply { setPadding(0, dp(activity, 4), 0, dp(activity, 4)) })
+                    val card = card(activity)
+                    for ((detailIndex, line) in details.withIndex()) {
+                        if (detailIndex > 0) card.addView(divider(activity))
+                        card.addView(text(activity, line, 15f).apply { setPadding(0, dp(activity, 6), 0, dp(activity, 6)) })
                     }
                     body.addView(card)
                 }

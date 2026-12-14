@@ -36,14 +36,17 @@ object CalendarDialog {
 
         val body = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(activity, 16), dp(activity, 8), dp(activity, 16), dp(activity, 4))
+            // the whole month sits in one bordered card, apart from the page in both themes
+            setBackgroundResource(R.drawable.card_bg)
+            elevation = dp(activity, 3).toFloat()
+            setPadding(dp(activity, 14), dp(activity, 14), dp(activity, 14), dp(activity, 12))
         }
         val title = TextView(activity).apply { textSize = 18f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER }
-        val subtitle = TextView(activity).apply { textSize = 12f; alpha = 0.75f; gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(activity, 8)) }
+        val subtitle = TextView(activity).apply { textSize = 12f; alpha = 0.9f; gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(activity, 8)) }
         val legend = TextView(activity).apply {
             text = activity.getString(R.string.cal_legend)
             textSize = 11f
-            alpha = 0.7f
+            alpha = 0.85f
             setPadding(0, dp(activity, 6), 0, 0)
         }
         val grid = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
@@ -69,8 +72,8 @@ object CalendarDialog {
             }
             fun tiny(text: String, gravity: Int) = TextView(activity).apply {
                 this.text = text
-                textSize = 9f
-                alpha = 0.65f
+                textSize = 10f
+                alpha = 0.85f
                 this.gravity = gravity
                 if (color != null) setTextColor(color)
             }
@@ -111,7 +114,7 @@ object CalendarDialog {
             grid.removeAllViews()
             val head = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
             for (name in listOf("ش", "ی", "د", "س", "چ", "پ", "ج")) {
-                head.addView(cell(name, true).apply { alpha = 0.7f }, LinearLayout.LayoutParams(0, dp(activity, 32), 1f))
+                head.addView(cell(name, true).apply { alpha = 0.85f }, LinearLayout.LayoutParams(0, dp(activity, 32), 1f))
             }
             grid.addView(head)
 
@@ -167,10 +170,14 @@ object CalendarDialog {
                     })
                     any = true
                 }
+                list.addView(View(activity).apply {
+                    setBackgroundResource(R.drawable.line_soft)
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 1))
+                })
                 list.addView(TextView(activity).apply {
                     text = PersianDate.digits(d) + " " + PersianDate.monthName(month) + ": " + Occasions.label(occasion)
                     textSize = 13f
-                    setPadding(0, dp(activity, 2), 0, dp(activity, 2))
+                    setPadding(0, dp(activity, 6), 0, dp(activity, 6))
                     setTextColor(if (occasion.holiday) HOLIDAY else OCCASION)
                 })
             }
@@ -178,7 +185,7 @@ object CalendarDialog {
                 list.addView(TextView(activity).apply {
                     text = activity.getString(R.string.cal_none)
                     textSize = 13f
-                    alpha = 0.7f
+                    alpha = 0.85f
                     setPadding(0, dp(activity, 10), 0, 0)
                 })
             }

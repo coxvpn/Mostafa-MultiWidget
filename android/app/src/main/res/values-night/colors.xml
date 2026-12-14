@@ -4,7 +4,10 @@
     <color name="widget_text">#F2F2F2</color>
     <color name="widget_dim">#A8A8A8</color>
     <color name="widget_btn">#33FFFFFF</color>
-    <color name="card_bg">#212225</color>
+    <color name="card_bg">#20252F</color>
+    <color name="card_border">#4A5568</color>
+    <color name="page_bg">#101318</color>
+    <color name="divider">#39414F</color>
     <color name="widget_up">#FF8A65</color>
     <color name="widget_down">#64B5F6</color>
     <color name="widget_prayer">#FFD27A</color>

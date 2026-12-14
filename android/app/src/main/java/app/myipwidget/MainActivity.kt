@@ -304,6 +304,7 @@ class MainActivity : Activity() {
             title.gravity = if (on) android.view.Gravity.END else android.view.Gravity.START
             subtitle.visibility = if (on) View.VISIBLE else View.GONE
             updateBox.visibility = if (on) View.GONE else View.VISIBLE
+            findViewById<View>(R.id.update_age).visibility = if (on) View.GONE else View.VISIBLE
             findViewById<View>(R.id.bottom_tiles).visibility = if (on) View.GONE else View.VISIBLE
         }
         showSettingsPage = { showSettings(it) }
@@ -357,7 +358,17 @@ class MainActivity : Activity() {
             setOnClickListener { choices.askSound(this) }
         }
         findViewById<Button>(R.id.about).setOnClickListener { showAbout() }
-        findViewById<Button>(R.id.add_widget).setOnClickListener { addWidget() }
+        findViewById<View>(R.id.add_widget).setOnClickListener { addWidget() }
+        findViewById<Button>(R.id.add_widget_settings).setOnClickListener { addWidget() }
+        // the slim add-widget row: closing it hides it for good (the action stays in settings)
+        val widgetRow = findViewById<View>(R.id.widget_row)
+        widgetRow.visibility = if (Prefs.widgetRowDismissed(this)) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.widget_row_close).setOnClickListener {
+            Prefs.setWidgetRowDismissed(this)
+            widgetRow.visibility = View.GONE
+        }
+        findViewById<View>(R.id.tile_home_usage).setOnClickListener { showTab(3) }
+        findViewById<View>(R.id.tile_home_flag).setOnClickListener { refresh() }
         findViewById<Button>(R.id.notice_settings).setOnClickListener { openNoticeSettings() }
         // master switch: when off, the notification bar shows nothing and the other choices are greyed out
         findViewById<CheckBox>(R.id.check_notice_enabled).apply {
@@ -495,6 +506,8 @@ class MainActivity : Activity() {
     private fun showCharge() {
         val box = findViewById<TextView>(R.id.charge_now)
         val info = ChargeInfo.read(this)
+        findViewById<TextView>(R.id.home_battery_line).text =
+            if (info == null) "" else "\uD83D\uDD0B " + PersianDate.digits(info.level) + "\u066A" + (if (info.charging) " \u26A1" else "")
         val card = findViewById<View>(R.id.card_battery)
         if (info == null) { box.visibility = View.GONE; card.visibility = View.GONE; return }
         box.visibility = View.VISIBLE
@@ -531,7 +544,7 @@ class MainActivity : Activity() {
         val last = DetailDialogs.lastChargeLines(this)
         findViewById<TextView>(R.id.last_charge).apply {
             text = if (last.isEmpty()) getString(R.string.charge_card_none) else last.joinToString("\n")
-            alpha = if (last.isEmpty()) 0.6f else 1f
+            alpha = if (last.isEmpty()) 0.85f else 1f
         }
     }
 
@@ -664,6 +677,10 @@ class MainActivity : Activity() {
                         LinearLayout.LayoutParams(wrap, wrap),
                     )
                     box.addView(row)
+                    if (i < list.lastIndex) {
+                        box.addView(View(this@MainActivity).apply { setBackgroundResource(R.drawable.line_soft) },
+                            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
+                    }
                 }
             }
         }.start()
@@ -786,6 +803,55 @@ class MainActivity : Activity() {
         countryView.text = display.title
         ipView.text = display.ip
         detailView.text = display.detail
+        // the small flag tile on the home page shows the same state (offline included)
+        findViewById<TextView>(R.id.home_flag).text = display.flag
+        findViewById<TextView>(R.id.home_country).text = display.title
+        findViewById<TextView>(R.id.home_ip).apply {
+            text = display.ip
+            visibility = if (display.ip.isEmpty()) View.GONE else View.VISIBLE
+        }
+    }
+
+    /** Today's five prayer times in one slim row under the azan line; the next one is highlighted. */
+    private fun showPrayerStrip() {
+        val strip = findViewById<LinearLayout>(R.id.prayer_strip)
+        val divider = findViewById<View>(R.id.prayer_divider)
+        val times = if (Prefs.showPrayer(this)) Prayer.today(this) else emptyList()
+        strip.removeAllViews()
+        if (times.isEmpty()) {
+            strip.visibility = View.GONE
+            divider.visibility = View.GONE
+            return
+        }
+        strip.visibility = View.VISIBLE
+        divider.visibility = View.VISIBLE
+        val now = System.currentTimeMillis()
+        val nextIndex = times.indexOfFirst { it.time > now }
+        for ((index, azan) in times.withIndex()) {
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(2), dp(6), dp(2), dp(6))
+                if (index == nextIndex) setBackgroundResource(R.drawable.tab_active_bg)
+            }
+            cell.addView(TextView(this).apply {
+                text = getString(azan.nameRes)
+                textSize = 12f
+                gravity = Gravity.CENTER
+                alpha = if (index == nextIndex) 1f else 0.85f
+                if (index == nextIndex) setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            cell.addView(TextView(this).apply {
+                text = Prayer.clockText(azan.time)
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                if (index == nextIndex) setTextColor(0xFF3D6FE0.toInt())
+            })
+            strip.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (index > 0) marginStart = dp(4)
+            })
+        }
     }
 
     /** Fills in the weather, today's volume, the city name and the permission button from what is saved. */
@@ -805,6 +871,16 @@ class MainActivity : Activity() {
             }
         }
         findViewById<TextView>(R.id.rate_age).text = ageText(Rate.cachedAt(this))
+        findViewById<TextView>(R.id.gold_now).apply {
+            val gold = Rate.cachedGold(this@MainActivity)
+            if (Prefs.showGold(this@MainActivity) && gold != null) {
+                visibility = View.VISIBLE
+                text = getString(R.string.gold_line, Rate.displayValue("\u06AF\u0631\u0645 18 \u062A\u0647\u0631\u0627\u0646", Rate.formatGold(gold)))
+            } else {
+                visibility = View.GONE
+            }
+        }
+        showPrayerStrip()
         val now = java.util.Calendar.getInstance()
         dateNow.text = PersianDate.full(now).substringBefore("\n")
         findViewById<TextView>(R.id.greg_now).text = PersianDate.gregorian(now)
@@ -861,6 +937,14 @@ class MainActivity : Activity() {
 
         updateAge()
         cityName.text = if (Prefs.hasCity(this)) Prefs.cityName(this) else getString(R.string.no_city)
+
+        // the small usage tile on the home page: today's total (the battery line is kept by showCharge)
+        findViewById<TextView>(R.id.home_usage_line).text = when {
+            !Usage.hasAccess(this) -> getString(R.string.usage_no_access)
+            else -> Usage.cached(this)?.let {
+                Formatter.formatShortFileSize(this, maxOf(0L, it.wifi) + maxOf(0L, it.mobile))
+            } ?: "\u2026"
+        }
 
         val hasAccess = Usage.hasAccess(this)
         grantUsage.visibility = if (hasAccess) View.GONE else View.VISIBLE
@@ -1081,7 +1165,7 @@ class MainActivity : Activity() {
             } else {
                 label.setTextColor(title.currentTextColor)
                 button.setBackgroundResource(R.drawable.tab_bg)
-                button.alpha = 0.7f
+                button.alpha = 0.85f
             }
         }
         if (!reload) return
@@ -1162,6 +1246,7 @@ class MainActivity : Activity() {
     private fun showClockMode() {
         val clock = Prefs.showClock(this)
         findViewById<View>(R.id.ip_card).visibility = if (clock) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.tile_home_flag).visibility = if (clock) View.VISIBLE else View.GONE
         findViewById<View>(R.id.clock_main).visibility = View.VISIBLE
     }
 

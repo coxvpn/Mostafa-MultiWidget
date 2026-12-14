@@ -183,6 +183,13 @@ object Prefs {
     }
 
     /** True after the first time the app was opened (the notification is switched on then, once). */
+    /** The slim "add widget" row on the home page: once closed there, it never comes back. */
+    fun widgetRowDismissed(context: Context) = prefs(context).getBoolean("widget_row_dismissed", false)
+
+    fun setWidgetRowDismissed(context: Context) {
+        prefs(context).edit().putBoolean("widget_row_dismissed", true).apply()
+    }
+
     fun firstRunDone(context: Context) = prefs(context).getBoolean("first_run_done", false)
 
     fun setFirstRunDone(context: Context) {
