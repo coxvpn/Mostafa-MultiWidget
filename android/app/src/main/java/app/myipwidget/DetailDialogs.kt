@@ -43,6 +43,11 @@ object DetailDialogs {
     fun showPrices(activity: Activity) {
         val body = page(activity)
         val dialog = open(activity, activity.getString(R.string.prices_title), body, activity.getString(R.string.prices_chart_button)) { showRate(activity) }
+        loadPrices(activity, body) { dialog.isShowing }
+    }
+
+    /** The prices list is put into [body] (a dialog or a tab) and refreshed from the net while [alive] is true. */
+    fun loadPrices(activity: Activity, body: LinearLayout, alive: () -> Boolean) {
         fun render(p: Prices) {
             body.removeAllViews()
             if (p.isEmpty()) { body.addView(text(activity, activity.getString(R.string.prices_none), 14f)); return }
@@ -69,7 +74,7 @@ object DetailDialogs {
             val fresh = IpLookup.httpGet(Rate.URL, 600_000)?.let { Rate.prices(it) }
             if (fresh != null && !fresh.isEmpty()) Rate.savePrices(activity.applicationContext, fresh)
             activity.runOnUiThread {
-                if (activity.isFinishing || !dialog.isShowing) return@runOnUiThread
+                if (activity.isFinishing || !alive()) return@runOnUiThread
                 if (fresh != null && !fresh.isEmpty()) render(fresh)
             }
         }.start()
@@ -353,6 +358,12 @@ object DetailDialogs {
     // ------------------------------------------------------------ dollar
     fun showRate(activity: Activity) {
         val body = page(activity)
+        val dialog = open(activity, activity.getString(R.string.rate_dialog_title), body)
+        loadRateChart(activity, body) { dialog.isShowing }
+    }
+
+    /** The dollar chart is put into [body] (a dialog or a tab) and refreshed from the net while [alive] is true. */
+    fun loadRateChart(activity: Activity, body: LinearLayout, alive: () -> Boolean) {
         val chart = LineChart(activity).apply { textColor = 0xFF888888.toInt() }
         val stats = text(activity, "", 14f, true)
         val note = text(activity, activity.getString(R.string.rate_dialog_note), 12f, alpha = 0.7f)
@@ -363,7 +374,6 @@ object DetailDialogs {
         body.addView(stats)
         note.gravity = Gravity.CENTER
         body.addView(note)
-        val dialog = open(activity, activity.getString(R.string.rate_dialog_title), body)
 
         fun render(list: List<Long>) {
             val values = list.takeLast(30)
@@ -381,7 +391,7 @@ object DetailDialogs {
             val fresh = IpLookup.httpGet(Rate.URL, 600_000)?.let { Rate.history(it) }.orEmpty()
             if (fresh.isNotEmpty()) Rate.saveHistory(activity.applicationContext, fresh)
             activity.runOnUiThread {
-                if (activity.isFinishing || !dialog.isShowing) return@runOnUiThread
+                if (activity.isFinishing || !alive()) return@runOnUiThread
                 if (fresh.isNotEmpty()) render(fresh.mapNotNull { it.toLongOrNull() })
             }
         }.start()
@@ -390,16 +400,21 @@ object DetailDialogs {
     // ------------------------------------------------------------ weather
     fun showForecast(activity: Activity) {
         val body = page(activity)
+        val dialog = open(activity, activity.getString(R.string.forecast_title) + " \u00B7 " + Prefs.cityName(activity), body)
+        loadForecast(activity, body) { dialog.isShowing }
+    }
+
+    /** The forecast (next hours and next 7 days) is put into [body] (a dialog or a tab) while [alive] is true. */
+    fun loadForecast(activity: Activity, body: LinearLayout, alive: () -> Boolean) {
         val status = text(activity, activity.getString(R.string.forecast_loading), 14f)
         body.addView(status)
-        val dialog = open(activity, activity.getString(R.string.forecast_title) + " \u00B7 " + Prefs.cityName(activity), body)
         val lat = Prefs.cityLat(activity)
         val lon = Prefs.cityLon(activity)
         if (lat == null || lon == null) { status.text = activity.getString(R.string.forecast_failed); return }
         Thread {
             val forecast = Weather.fetchForecast(lat, lon)
             activity.runOnUiThread {
-                if (activity.isFinishing || !dialog.isShowing) return@runOnUiThread
+                if (activity.isFinishing || !alive()) return@runOnUiThread
                 if (forecast == null) { status.text = activity.getString(R.string.forecast_failed); return@runOnUiThread }
                 body.removeView(status)
                 fillForecast(activity, body, forecast)
@@ -422,7 +437,13 @@ object DetailDialogs {
                 column.addView(text(activity, hour.temp.toString() + "\u00B0", 14f, true).apply { gravity = Gravity.CENTER })
                 strip.addView(column, LinearLayout.LayoutParams(dp(activity, 54), LinearLayout.LayoutParams.WRAP_CONTENT))
             }
-            body.addView(HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false; addView(strip) })
+            // left to right, opening at the current hour (in the Persian layout a scroll view starts at its right end, i.e. tomorrow)
+            body.addView(HorizontalScrollView(activity).apply {
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                isHorizontalScrollBarEnabled = false
+                addView(strip)
+                post { scrollTo(0, 0) }
+            })
         }
         if (forecast.days.isNotEmpty()) {
             body.addView(text(activity, activity.getString(R.string.forecast_daily), 14f, true))

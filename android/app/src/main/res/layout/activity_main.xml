@@ -36,6 +36,23 @@
     <TextView android:id="@+id/weather_age" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="end" android:textSize="11sp" android:alpha="0.65" android:visibility="gone"/>
   </LinearLayout>
 
+  <LinearLayout android:id="@+id/first_tiles" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="@drawable/card_c3" android:orientation="vertical" android:padding="16dp" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layoutDirection="ltr" android:orientation="horizontal" android:gravity="center_vertical">
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📅" android:textSize="16sp"/>
+      <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="end" android:text="@string/card_calendar" android:textSize="14sp" android:textStyle="bold"/>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:layoutDirection="ltr" android:orientation="horizontal" android:gravity="center_vertical">
+      <TextClock android:id="@+id/clock_main" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="start" android:format24Hour="HH:mm" android:format12Hour="HH:mm" android:includeFontPadding="false" android:maxLines="1" android:textSize="36sp" android:textStyle="bold"/>
+      <LinearLayout android:id="@+id/tile_date" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1.3" android:orientation="vertical" android:gravity="end">
+        <TextView android:id="@+id/date_now" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="end" android:maxLines="2" android:textSize="15sp" android:textStyle="bold"/>
+        <TextView android:id="@+id/greg_now" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:gravity="end" android:textSize="13sp" android:alpha="0.8"/>
+      </LinearLayout>
+    </LinearLayout>
+    <TextView android:id="@+id/occasion_bar" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center" android:paddingTop="6dp" android:paddingBottom="6dp" android:textColor="#FFFFFF" android:textSize="15sp" android:textStyle="bold" android:visibility="gone"/>
+    <FrameLayout android:id="@+id/azan_divider" android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="12dp" android:layout_marginBottom="10dp" android:background="@drawable/line_soft"/>
+    <TextView android:id="@+id/azan_now" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:maxLines="2" android:textSize="15sp" android:textStyle="bold"/>
+  </LinearLayout>
+
   <LinearLayout android:id="@+id/card_usage" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="@drawable/card_c1" android:orientation="vertical" android:padding="16dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layoutDirection="ltr" android:orientation="horizontal" android:gravity="center_vertical">
       <TextView android:id="@+id/usage_now" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="2" android:textDirection="ltr" android:textSize="12sp"/>
@@ -56,20 +73,18 @@
 
 </LinearLayout></ScrollView>
 
+<ScrollView android:id="@+id/weather_page" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="false" android:visibility="gone"><LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
+  <LinearLayout android:id="@+id/weather_details" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/card_c0" android:orientation="vertical" android:padding="16dp"/>
+</LinearLayout></ScrollView>
+
+<ScrollView android:id="@+id/rate_page" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="false" android:visibility="gone"><LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
+  <LinearLayout android:id="@+id/rate_chart_box" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/card_c1" android:orientation="vertical" android:padding="16dp"/>
+  <LinearLayout android:id="@+id/rate_prices_box" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="@drawable/card_bg" android:orientation="vertical" android:padding="16dp"/>
+</LinearLayout></ScrollView>
+
 <ScrollView android:id="@+id/calendar_page" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="false" android:visibility="gone"><LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
 
-  <LinearLayout android:id="@+id/first_tiles" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/card_c0" android:orientation="vertical" android:padding="16dp">
-    <TextClock android:id="@+id/clock_main" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="start" android:format24Hour="HH:mm" android:format12Hour="HH:mm" android:includeFontPadding="false" android:maxLines="1" android:textSize="46sp" android:textStyle="bold"/>
-    <LinearLayout android:id="@+id/tile_date" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="vertical">
-      <TextView android:id="@+id/date_now" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="start" android:maxLines="2" android:textSize="15sp" android:textStyle="bold"/>
-      <TextView android:id="@+id/greg_now" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:gravity="start" android:textSize="13sp" android:alpha="0.8"/>
-    </LinearLayout>
-    <TextView android:id="@+id/occasion_bar" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center" android:paddingTop="6dp" android:paddingBottom="6dp" android:textColor="#FFFFFF" android:textSize="15sp" android:textStyle="bold" android:visibility="gone"/>
-    <FrameLayout android:id="@+id/azan_divider" android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="12dp" android:layout_marginBottom="10dp" android:background="@drawable/line_soft"/>
-    <TextView android:id="@+id/azan_now" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:maxLines="2" android:textSize="15sp" android:textStyle="bold"/>
-  </LinearLayout>
-
-  <LinearLayout android:id="@+id/calendar_box" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="@drawable/card_bg" android:orientation="vertical" android:paddingTop="8dp" android:paddingBottom="8dp"/>
+  <LinearLayout android:id="@+id/calendar_box" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/card_bg" android:orientation="vertical" android:paddingTop="8dp" android:paddingBottom="8dp"/>
 
 </LinearLayout></ScrollView>
 
@@ -195,8 +210,10 @@
             
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:orientation="horizontal"><Button android:id="@+id/backup_save" android:layout_width="0dp" android:layout_height="wrap_content" android:text="@string/backup_save" android:layout_weight="1" android:layout_marginEnd="4dp" android:minHeight="48dp" android:textSize="13sp" android:textAllCaps="false"/><Button android:id="@+id/backup_load" android:layout_width="0dp" android:layout_height="wrap_content" android:text="@string/backup_load" android:layout_weight="1" android:layout_marginStart="4dp" android:minHeight="48dp" android:textSize="13sp" android:textAllCaps="false"/></LinearLayout><LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="horizontal"><Button android:id="@+id/check_update" android:layout_width="0dp" android:layout_height="wrap_content" android:text="@string/update_check" android:layout_weight="1" android:layout_marginEnd="4dp" android:minHeight="48dp" android:textSize="13sp" android:textAllCaps="false"/><Button android:id="@+id/about" android:layout_width="0dp" android:layout_height="wrap_content" android:text="@string/about" android:layout_weight="1" android:layout_marginStart="4dp" android:minHeight="48dp" android:textSize="13sp" android:textAllCaps="false"/></LinearLayout><TextView android:id="@+id/update_note" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textSize="12sp" android:visibility="gone"/><Button android:id="@+id/choose_language" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:textSize="13sp" android:textAllCaps="false" android:layout_marginTop="8dp"/><TextView android:id="@+id/hint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/hint" android:textSize="13sp"/></LinearLayout></LinearLayout></ScrollView>
 <LinearLayout android:id="@+id/bottom_nav" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:background="@color/card_bg" android:elevation="8dp">
-  <TextView android:id="@+id/nav_home" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="56dp" android:gravity="center" android:text="@string/tab_home" android:textSize="12sp" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground"/>
-  <TextView android:id="@+id/nav_calendar" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="56dp" android:gravity="center" android:text="@string/tab_calendar" android:textSize="12sp" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground"/>
-  <TextView android:id="@+id/nav_tools" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="56dp" android:gravity="center" android:text="@string/tab_tools" android:textSize="12sp" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground"/>
+  <TextView android:id="@+id/nav_home" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="56dp" android:gravity="center" android:text="@string/tab_home" android:textSize="11sp" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground"/>
+  <TextView android:id="@+id/nav_weather" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="56dp" android:gravity="center" android:text="@string/tab_weather" android:textSize="11sp" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground"/>
+  <TextView android:id="@+id/nav_rate" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="56dp" android:gravity="center" android:text="@string/tab_rate" android:textSize="11sp" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground"/>
+  <TextView android:id="@+id/nav_calendar" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="56dp" android:gravity="center" android:text="@string/tab_calendar" android:textSize="11sp" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground"/>
+  <TextView android:id="@+id/nav_tools" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="56dp" android:gravity="center" android:text="@string/tab_tools" android:textSize="11sp" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground"/>
 </LinearLayout>
 </LinearLayout>

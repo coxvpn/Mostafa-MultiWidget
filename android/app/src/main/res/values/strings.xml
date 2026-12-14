@@ -333,4 +333,7 @@
     <string name="weather_loading">Loading the weather…</string>
     <string name="hours_ago">%1$d h ago</string>
     <string name="notice_updated">updated %1$s</string>
+    <string name="card_calendar">Calendar</string>
+    <string name="tab_weather">🌤\nWeather</string>
+    <string name="tab_rate">💵\nRates</string>
 </resources>

@@ -400,17 +400,14 @@ class IpWidget : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.root, openPending)
 
-            // the dollar opens its chart
+            // the temperature, the date and everything else open the app (no pop-up)
+            for (id in intArrayOf(R.id.weather_box, R.id.weather, R.id.date, R.id.date2, R.id.info)) views.setOnClickPendingIntent(id, openPending)
+
+            // only the dollar opens its pop-up (the prices) on top of the app
             fun openWith(code: Int, what: String) = PendingIntent.getActivity(
                 context, code, Intent(context, MainActivity::class.java).putExtra("open", what),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            // the temperature and the date do nothing when touched (no pop-up, the app does not open)
-            val nothing = PendingIntent.getBroadcast(
-                context, 8, Intent("app.myipwidget.NOTHING").setPackage(context.packageName),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            for (id in intArrayOf(R.id.weather_box, R.id.weather, R.id.date, R.id.date2, R.id.info)) views.setOnClickPendingIntent(id, nothing)
             val ratePending = openWith(5, "rate")
             for (id in intArrayOf(R.id.cell_rate, R.id.rate, R.id.cell_gold, R.id.gold)) views.setOnClickPendingIntent(id, ratePending)
 

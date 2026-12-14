@@ -76,7 +76,7 @@ class MainActivity : Activity() {
 
         refreshButton = findViewById(R.id.refresh)
         refreshButton.setOnClickListener { refresh() }
-        findViewById<View>(R.id.card_rate).setOnClickListener { DetailDialogs.showPrices(this) }
+        findViewById<View>(R.id.card_rate).setOnClickListener { showTab("rate") }
         findViewById<View>(R.id.card_battery).setOnClickListener { DetailDialogs.showChargeLog(this) }
         findViewById<View>(R.id.card_top_apps).setOnClickListener {
             DetailDialogs.showTopApps(this) { grantUsage.performClick() }
@@ -84,7 +84,7 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.card_usage).setOnClickListener { DetailDialogs.showWeek(this) { grantUsage.performClick() } }
         // the weather card: the forecast, or (while no city is chosen) the choice of the city
         findViewById<View>(R.id.tile_weather).setOnClickListener {
-            if (Prefs.hasCity(this) && Weather.cached(this) != null) DetailDialogs.showForecast(this) else askCity()
+            if (Prefs.hasCity(this) && Weather.cached(this) != null) showTab("weather") else askCity()
         }
         ipView.setOnClickListener { copyIp() }
 
@@ -235,8 +235,14 @@ class MainActivity : Activity() {
             beepToggle.text = getString(if (open) R.string.beep_times_open else R.string.beep_times_closed)
         }
         // three tabs at the bottom (home, calendar, tools); the three lines at the top open and close the settings page
-        val pageIds = linkedMapOf("home" to R.id.home_page, "calendar" to R.id.calendar_page, "tools" to R.id.tools_page, "settings" to R.id.settings_page)
-        val navIds = linkedMapOf("home" to R.id.nav_home, "calendar" to R.id.nav_calendar, "tools" to R.id.nav_tools)
+        val pageIds = linkedMapOf(
+            "home" to R.id.home_page, "weather" to R.id.weather_page, "rate" to R.id.rate_page,
+            "calendar" to R.id.calendar_page, "tools" to R.id.tools_page, "settings" to R.id.settings_page,
+        )
+        val navIds = linkedMapOf(
+            "home" to R.id.nav_home, "weather" to R.id.nav_weather, "rate" to R.id.nav_rate,
+            "calendar" to R.id.nav_calendar, "tools" to R.id.nav_tools,
+        )
         val settingsPage = findViewById<View>(R.id.settings_page)
         val menu = findViewById<TextView>(R.id.menu_button)
         val title = findViewById<TextView>(R.id.page_title)
@@ -248,6 +254,9 @@ class MainActivity : Activity() {
         fun showPage(key: String) {
             val settings = key == "settings"
             if (!settings) tab = key
+            // the details are looked up when their tab opens
+            if (key == "weather") loadWeatherTab()
+            if (key == "rate") loadRateTab()
             for ((name, id) in pageIds) findViewById<View>(id).visibility = if (name == key) View.VISIBLE else View.GONE
             menu.text = if (settings) "\u2715" else "\u2630"
             title.text = getString(if (settings) R.string.settings_title else R.string.app_name)
@@ -262,6 +271,9 @@ class MainActivity : Activity() {
             }
         }
         for ((name, id) in navIds) findViewById<View>(id).setOnClickListener { showPage(name) }
+        // the calendar tile on the home page: a tap opens the calendar tab (the details)
+        findViewById<View>(R.id.first_tiles).setOnClickListener { showPage("calendar") }
+        showTab = { showPage(it) }
         menu.setOnClickListener { showPage(if (settingsPage.visibility == View.VISIBLE) tab else "settings") }
         // the back key: from the settings to the tab, from another tab to the home tab, and only then out of the app
         backToData = {
@@ -587,7 +599,7 @@ class MainActivity : Activity() {
         val what = from?.getStringExtra("open") ?: return
         from.removeExtra("open")
         when (what) {
-            "rate" -> DetailDialogs.showPrices(this)
+            "rate" -> showTab("rate")
         }
     }
 
@@ -1038,6 +1050,45 @@ class MainActivity : Activity() {
 
     private var calendarDay = -1
 
+    /** Opens one of the tabs ("home", "weather", "rate", "calendar", "tools"); set in onCreate. */
+    private var showTab: (String) -> Unit = {}
+
+    private fun cardTitle(text: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 15f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        gravity = Gravity.END
+        setPadding(0, 0, 0, dp(8))
+    }
+
+    /** The weather tab: the next hours (from the current hour) and the next 7 days. */
+    private fun loadWeatherTab() {
+        val box = findViewById<LinearLayout>(R.id.weather_details)
+        box.removeAllViews()
+        if (!Prefs.hasCity(this)) {
+            box.addView(TextView(this).apply { text = getString(R.string.weather_choose_city); textSize = 14f; gravity = Gravity.CENTER })
+            box.addView(Button(this).apply { setText(R.string.choose_city); setOnClickListener { askCity() } })
+            return
+        }
+        box.addView(cardTitle(getString(R.string.forecast_title) + " \u00B7 " + Prefs.cityName(this)))
+        DetailDialogs.loadForecast(this, box) { !isFinishing }
+    }
+
+    /** The rate tab: the dollar chart and the prices of the currencies and gold. */
+    private fun loadRateTab() {
+        val chartBox = findViewById<LinearLayout>(R.id.rate_chart_box)
+        val pricesBox = findViewById<LinearLayout>(R.id.rate_prices_box)
+        chartBox.removeAllViews()
+        pricesBox.removeAllViews()
+        chartBox.addView(cardTitle(getString(R.string.rate_dialog_title)))
+        DetailDialogs.loadRateChart(this, chartBox) { !isFinishing }
+        pricesBox.addView(cardTitle(getString(R.string.prices_title)))
+        // the list clears its own container when it redraws, so it gets one of its own under the title
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pricesBox.addView(list)
+        DetailDialogs.loadPrices(this, list) { !isFinishing }
+    }
+
     /** The calendar tab: the month grid is built into its card (again when the day changes). */
     private fun buildCalendar() {
         val box = findViewById<LinearLayout>(R.id.calendar_box)
@@ -1243,6 +1294,7 @@ class MainActivity : Activity() {
         checkWeather.isChecked = true
         showExtras()
         updateExtras(0L)
+        if (findViewById<View>(R.id.weather_page).visibility == View.VISIBLE) loadWeatherTab()
     }
 
     private fun copyIp() {

@@ -331,4 +331,7 @@
     <string name="weather_loading">در حال دریافت آب‌وهوا…</string>
     <string name="hours_ago">%1$d ساعت پیش</string>
     <string name="notice_updated">به‌روزرسانی %1$s</string>
+    <string name="card_calendar">تقویم</string>
+    <string name="tab_weather">🌤\nآب‌وهوا</string>
+    <string name="tab_rate">💵\nنرخ ارز</string>
 </resources>
