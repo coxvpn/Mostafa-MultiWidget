@@ -50,8 +50,8 @@ object Rate {
 
     fun cached(context: Context): String? = prefs(context).getString("digits", null)
 
-    /** When the saved rate was fetched (0 when there is none). */
-    fun updatedAt(context: Context): Long = prefs(context).getLong("time", 0L)
+    /** When the saved rate was read (0 = never), for the "10 minutes ago" line. */
+    fun cachedAt(context: Context): Long = prefs(context).getLong("time", 0L)
 
     private const val GOLD_LABEL = "گرم 18 تهران"
     private val TGJU_FEEDS = listOf("https://call1.tgju.org/ajax.json", "https://call3.tgju.org/ajax.json")
@@ -103,6 +103,7 @@ object Rate {
         if (digits == null && gold.isEmpty()) return false
         val edit = p.edit().putLong("time", System.currentTimeMillis())
         if (digits != null) {
+            recordDaily(edit, p, digits)
             edit.putString("history", list.takeLast(40).joinToString(","))
             store(p, edit, "digits", "prev", digits, list.dropLast(1).lastOrNull { it != digits })
         }
@@ -136,11 +137,25 @@ object Rate {
             val (dollar, gold) = parseTgju(body)
             if (dollar == null && gold == null) continue
             val edit = p.edit().putLong("time", System.currentTimeMillis())
-            if (dollar != null) store(p, edit, "digits", "prev", dollar, null)
+            if (dollar != null) { recordDaily(edit, p, dollar); store(p, edit, "digits", "prev", dollar, null) }
             if (gold != null) store(p, edit, "gold_digits", "gold_prev", gold, null)
             edit.apply()
             return
         }
+    }
+
+    /** Lines the source writes in thousand Toman (coins and mazneh), scaled to Toman for display. */
+    private val THOUSAND_LABELS = setOf(
+        "مظنه تهران", "ربع سکه", "نیم سکه", "سکه طرح جدید", "سکه طرح قدیم", "سکه یک گرمی",
+    )
+
+    /** Multiplies a thousand-Toman line by 1000; the magnitude guard avoids double-scaling
+     *  if the source ever writes full Toman (a coin is then already in the hundreds of millions). */
+    fun displayValue(label: String, value: String): String {
+        if (label !in THOUSAND_LABELS) return value
+        val number = value.replace(",", "").toLongOrNull() ?: return value
+        if (number !in 1_000L until 2_000_000L) return value
+        return String.format(Locale.US, "%,d", number * 1000)
     }
 
     private val PRICE_SPEC = listOf(
@@ -168,7 +183,7 @@ object Rate {
                         .findAll(text).lastOrNull() ?: return@mapNotNull null
                     val raw = match.groupValues[1].replace(",", "")
                     val shown = if (raw.contains('.')) raw else (raw.toLongOrNull()?.let { String.format(Locale.US, "%,d", it) } ?: return@mapNotNull null)
-                    PriceLine(label, shown, match.groupValues[2])
+                    PriceLine(label, displayValue(label, shown), match.groupValues[2])
                 },
             )
         }
@@ -190,7 +205,7 @@ object Rate {
             if (parts.size >= 2 && parts[0] == "U") { updated = parts[1].ifEmpty { null }; continue }
             if (parts.size == 4) {
                 val gi = parts[0].toIntOrNull() ?: continue
-                if (gi in lists.indices) lists[gi].add(PriceLine(parts[1], parts[2], parts[3]))
+                if (gi in lists.indices) lists[gi].add(PriceLine(parts[1], displayValue(parts[1], parts[2]), parts[3]))
             }
         }
         return Prices(updated, PRICE_SPEC.mapIndexed { i, spec -> PriceGroup(spec.first, lists[i]) })
@@ -201,6 +216,40 @@ object Rate {
     fun savePrices(context: Context, p: Prices) {
         if (!p.isEmpty()) prefs(context).edit().putString("prices", encodePrices(p)).apply()
     }
+
+    /** One dollar value per calendar day ("yyyyMMdd:value,..."), for the weekly/monthly chart. */
+    private fun todayKey(): String =
+        java.text.SimpleDateFormat("yyyyMMdd", Locale.US).format(java.util.Date())
+
+    private fun recordDaily(edit: SharedPreferences.Editor, p: SharedPreferences, digits: String) {
+        val value = digits.toLongOrNull() ?: return
+        val days = LinkedHashMap<String, Long>()
+        for (part in (p.getString("daily", "") ?: "").split(',')) {
+            val kv = part.split(':')
+            if (kv.size == 2) kv[1].toLongOrNull()?.let { days[kv[0]] = it }
+        }
+        days[todayKey()] = value
+        val kept = days.entries.sortedBy { it.key }.takeLast(90)
+        edit.putString("daily", kept.joinToString(",") { it.key + ":" + it.value })
+    }
+
+    /** Seeds today's daily value from the cached rate (first chart open after an update). */
+    fun seedToday(context: Context) {
+        val p = prefs(context)
+        val digits = p.getString("digits", null) ?: return
+        val edit = p.edit()
+        recordDaily(edit, p, digits)
+        edit.apply()
+    }
+
+    /** The recorded daily dollar values of the last [days] recorded days, oldest first. */
+    fun dailySeries(context: Context, days: Int): List<Long> =
+        (prefs(context).getString("daily", "") ?: "").split(',')
+            .mapNotNull { part ->
+                val kv = part.split(':')
+                if (kv.size == 2) kv[0] to (kv[1].toLongOrNull() ?: return@mapNotNull null) else null
+            }
+            .sortedBy { it.first }.takeLast(days).map { it.second }
 
     /** The rates of the last posts the page showed (the oldest first), kept for the chart when there is no network. */
     fun savedHistory(context: Context): List<Long> =
@@ -223,6 +272,14 @@ object Rate {
         val p = prefs(context)
         val now = p.getString("digits", null)?.toDoubleOrNull() ?: return null
         val before = p.getString("prev", null)?.toDoubleOrNull() ?: return null
+        return if (before > 0) (now - before) * 100.0 / before else null
+    }
+
+    /** How many percent the gold gram last changed (positive: a rise), or null when unknown. */
+    fun goldChangePercent(context: Context): Double? {
+        val p = prefs(context)
+        val now = p.getString("gold_digits", null)?.toDoubleOrNull() ?: return null
+        val before = p.getString("gold_prev", null)?.toDoubleOrNull() ?: return null
         return if (before > 0) (now - before) * 100.0 / before else null
     }
 

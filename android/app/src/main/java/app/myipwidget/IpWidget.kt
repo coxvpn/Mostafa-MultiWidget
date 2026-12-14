@@ -24,6 +24,12 @@ class IpWidget : AppWidgetProvider() {
         if (!Prefs.anyNotice(context)) NetWatch.stop(context)
     }
 
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        // each widget had its own settings; they are removed with the widget
+        WidgetPrefs.delete(context, appWidgetIds)
+        super.onDeleted(context, appWidgetIds)
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         NetWatch.start(context)
         val pending = goAsync()
@@ -51,6 +57,9 @@ class IpWidget : AppWidgetProvider() {
                     return
                 }
                 if (NetWatch.networkChanged(context)) {
+                    // the saved flag is from the old connection: drop it now, do not
+                    // keep showing it while the new lookup is still running
+                    IpLookup.invalidate(context)
                     val pending = goAsync()
                     refresh(context, force = true) { pending.finish() }
                     NetWatch.scheduleLater(context, 8000)
@@ -118,6 +127,7 @@ class IpWidget : AppWidgetProvider() {
             done: () -> Unit = {},
         ) {
             val app = context.applicationContext
+            if (!NetWatch.isOnline(app)) IpLookup.invalidate(app)
             render(app, describeCached(app), busy = true)
 
             // One lookup at a time: when the net is bad, piling up more would only hold more sockets open.
@@ -171,9 +181,9 @@ class IpWidget : AppWidgetProvider() {
         }
 
         /** The explicit background modes for the main and third layouts (mode 0 follows the phone through the layout's own colours). */
-        private fun applyGlassTheme(context: Context, views: RemoteViews, layout: Int) {
-            val look = look(Prefs.theme(context)) ?: return
-            val light = Prefs.theme(context) == 2
+        private fun applyGlassTheme(context: Context, views: RemoteViews, layout: Int, theme: Int = Prefs.theme(context)) {
+            val look = look(theme) ?: return
+            val light = theme == 2
             views.setInt(R.id.root, "setBackgroundResource", look.bg)
             val texts = arrayListOf(R.id.clock, R.id.date, R.id.country, R.id.wifi, R.id.sim, R.id.rate, R.id.refresh)
             if (layout == 4) texts.addAll(intArrayOf(R.id.sun, R.id.weather, R.id.city_label).toList())   // layout 3 keeps white text on its sky tile
@@ -197,8 +207,8 @@ class IpWidget : AppWidgetProvider() {
             if (Rate.trend(context) == 0) views.setInt(R.id.cell_rate, "setBackgroundResource", chip)
         }
 
-        private fun applyTheme(context: Context, views: RemoteViews) {
-            val look = look(Prefs.theme(context)) ?: return
+        private fun applyTheme(context: Context, views: RemoteViews, theme: Int = Prefs.theme(context)) {
+            val look = look(theme) ?: return
             views.setInt(R.id.root, "setBackgroundResource", look.bg)
             for (id in intArrayOf(R.id.weather, R.id.date, R.id.country, R.id.country2, R.id.ip, R.id.wifi, R.id.sim, R.id.refresh, R.id.clock)) {
                 views.setTextColor(id, look.text)
@@ -236,15 +246,46 @@ class IpWidget : AppWidgetProvider() {
             }
         }
 
+        private val cityRefreshing = java.util.Collections.synchronizedSet(HashSet<Int>())
+
         fun render(context: Context, display: Display, busy: Boolean = false) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, IpWidget::class.java))
             if (ids.isEmpty()) return
-            manager.updateAppWidget(ids, build(context, display, busy, Prefs.layout(context)))
+            // every widget instance is drawn with its own layout, theme and city;
+            // one that was never configured follows the app settings, as before
+            for (id in ids) {
+                manager.updateAppWidget(id, build(context, display, busy, WidgetPrefs.layout(context, id), id))
+                refreshWidgetCity(context, id)
+            }
+        }
+
+        /** A widget with its own city: its weather is read for that place, then it is redrawn. */
+        private fun refreshWidgetCity(context: Context, id: Int) {
+            if (!WidgetPrefs.ownCity(context, id)) return
+            val lat = WidgetPrefs.cityLat(context, id) ?: return
+            val lon = WidgetPrefs.cityLon(context, id) ?: return
+            val age = System.currentTimeMillis() - Weather.cachedForAt(context, lat, lon)
+            if (Weather.cachedFor(context, lat, lon) != null && age in 0..Weather.FRESH_MS) return
+            if (!cityRefreshing.add(id)) return
+            val app = context.applicationContext
+            Thread {
+                try {
+                    Weather.refreshForIfStale(app, lat, lon)
+                    render(app, describeCached(app))
+                } catch (e: Exception) {
+                    // the widget keeps its last values
+                } finally {
+                    cityRefreshing.remove(id)
+                }
+            }.start()
         }
 
         /** The widget's views in the given layout; also used for the preview inside the app. */
-        fun build(context: Context, display: Display, busy: Boolean, layout: Int): RemoteViews {
+        fun build(
+            context: Context, display: Display, busy: Boolean, layout: Int,
+            widgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
+        ): RemoteViews {
             val views = RemoteViews(context.packageName, LAYOUTS[layout])
             val styled = layout != 0   // layout 0 is the plain one; the others have their own colours
             val glass = layout == 3 || layout == 4   // the glass layouts: icons and the dollar arrow
@@ -266,11 +307,15 @@ class IpWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.refresh, if (busy) "…" else "↻")
 
             // what to show, as chosen in the app
-            val showWeather = Prefs.showWeather(context) && Prefs.hasCity(context)
+            val showWeather = Prefs.showWeather(context) && WidgetPrefs.hasCity(context, widgetId)
             val showUsage = Prefs.showUsage(context)
             val showDate = Prefs.showDate(context)
             val showRate = Prefs.showRate(context)
-            val weather = Weather.cached(context)
+            val weather = if (WidgetPrefs.ownCity(context, widgetId)) {
+                val lat = WidgetPrefs.cityLat(context, widgetId)
+                val lon = WidgetPrefs.cityLon(context, widgetId)
+                if (lat != null && lon != null) Weather.cachedFor(context, lat, lon) else Weather.cached(context)
+            } else Weather.cached(context)
             val today = Usage.cached(context)
 
             // temperature, high / low, air quality
@@ -289,7 +334,7 @@ class IpWidget : AppWidgetProvider() {
                 views.setTextViewText(R.id.weather, if (weather != null) Weather.format(weather) else "\u2026")
             }
             // the city name with its province next to the air quality (a very long one is cut to its first part)
-            var city = Prefs.cityLabel(context)
+            var city = if (WidgetPrefs.has(context, widgetId)) WidgetPrefs.cityName(context, widgetId) else Prefs.cityLabel(context)
             if (city.length > 22) city = city.split("-", "\u060C", ",").first().trim()
             views.setTextViewText(R.id.city_label, if (city.isEmpty()) "" else "\u2068" + city + "\u2069")
             views.setViewVisibility(R.id.minmax, if (weather != null) View.VISIBLE else View.INVISIBLE)
@@ -309,7 +354,12 @@ class IpWidget : AppWidgetProvider() {
             }
 
             // dates and the time left to the next prayer call
-            val azan = if (Prefs.showPrayer(context)) Prayer.next(context) else null
+            val azan = if (!Prefs.showPrayer(context)) null
+                else if (WidgetPrefs.ownCity(context, widgetId)) {
+                    val lat = WidgetPrefs.cityLat(context, widgetId)
+                    val lon = WidgetPrefs.cityLon(context, widgetId)
+                    if (lat != null && lon != null) Prayer.nextAt(lat, lon) else Prayer.next(context)
+                } else Prayer.next(context)
             views.setViewVisibility(R.id.date, if (showDate) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.date2, if (showDate) View.VISIBLE else View.GONE)
             views.setTextViewText(R.id.date, PersianDate.short())
@@ -383,8 +433,9 @@ class IpWidget : AppWidgetProvider() {
             views.setViewVisibility(R.id.usage_box, if (showUsage) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.extra, if (showRate || showUsage || showGold) View.VISIBLE else View.GONE)
 
-            if (!styled) applyTheme(context, views)
-            if (glass) applyGlassTheme(context, views, layout)
+            val widgetTheme = WidgetPrefs.theme(context, widgetId)
+            if (!styled) applyTheme(context, views, widgetTheme)
+            if (glass) applyGlassTheme(context, views, layout, widgetTheme)
 
             val refreshIntent = Intent(context, IpWidget::class.java).setAction(ACTION_REFRESH)
             val refreshPending = PendingIntent.getBroadcast(
@@ -400,14 +451,15 @@ class IpWidget : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.root, openPending)
 
-            // the temperature, the date and everything else open the app (no pop-up)
-            for (id in intArrayOf(R.id.weather_box, R.id.weather, R.id.date, R.id.date2, R.id.info)) views.setOnClickPendingIntent(id, openPending)
-
-            // only the dollar opens its pop-up (the prices) on top of the app
+            // the weather opens its details, the dollar opens its chart
             fun openWith(code: Int, what: String) = PendingIntent.getActivity(
                 context, code, Intent(context, MainActivity::class.java).putExtra("open", what),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
+            val weatherPending = openWith(4, "weather")
+            for (id in intArrayOf(R.id.weather_box, R.id.weather)) views.setOnClickPendingIntent(id, weatherPending)
+            val calendarPending = openWith(6, "calendar")
+            for (id in intArrayOf(R.id.date, R.id.date2, R.id.info)) views.setOnClickPendingIntent(id, calendarPending)
             val ratePending = openWith(5, "rate")
             for (id in intArrayOf(R.id.cell_rate, R.id.rate, R.id.cell_gold, R.id.gold)) views.setOnClickPendingIntent(id, ratePending)
 

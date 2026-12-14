@@ -110,7 +110,17 @@ object NetWatch {
                 NetworkCapabilities.TRANSPORT_VPN,
             )
             for (t in transports) if (caps.hasTransport(t)) kinds.append(t)
-            parts.add("$network:$kinds")
+            // Losing (or gaining) validated internet is a real change too: Wi-Fi can stay
+            // connected to the router while the internet behind it is gone, and a VPN tunnel
+            // can stay up while its server stops carrying traffic. Without this the old flag
+            // stayed on screen because the network itself never "changed".
+            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) kinds.append('v')
+            // Switching only the VPN server keeps the same network, transports and validated
+            // state, so the old flag used to stay for minutes. The tunnel interface name and
+            // its DNS servers usually change with the server: count them as a change too.
+            val link = manager.getLinkProperties(network)
+            val dns = link?.dnsServers?.joinToString(".") { it.hostAddress ?: "" } ?: ""
+            parts.add("$network:$kinds:${link?.interfaceName ?: ""}:$dns")
         }
         parts.sort()
         val now = (manager.activeNetwork?.toString() ?: "none") + "|" + parts.joinToString(",")

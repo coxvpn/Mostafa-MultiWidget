@@ -329,6 +329,14 @@ object Prefs {
     }
 
     /** How loud the "Allahu Akbar" is, 0..100 (a share of the alarm volume of the phone). */
+    /** How often the notification redraws, in seconds (1, 2 or 5): longer means less battery. */
+    fun noticeIntervalSec(context: Context): Int =
+        prefs(context).getInt("notice_interval", 1).let { if (it == 2 || it == 5) it else 1 }
+
+    fun setNoticeIntervalSec(context: Context, value: Int) {
+        prefs(context).edit().putInt("notice_interval", value).apply()
+    }
+
     fun azanVolume(context: Context) = prefs(context).getInt("azan_volume", 100).coerceIn(0, 100)
 
     fun setAzanVolume(context: Context, value: Int) {

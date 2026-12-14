@@ -96,6 +96,11 @@ object Prayer {
     fun next(context: Context, now: Long = System.currentTimeMillis()): Azan? {
         val lat = Prefs.cityLat(context) ?: return null
         val lon = Prefs.cityLon(context) ?: return null
+        return nextAt(lat, lon, now)
+    }
+
+    /** The next call for a given place (a widget may have its own city). */
+    fun nextAt(lat: Double, lon: Double, now: Long = System.currentTimeMillis()): Azan? {
         val today = Calendar.getInstance(TimeZone.getDefault()).apply { timeInMillis = now }
         day(today, lat, lon).firstOrNull { it.time > now }?.let { return it }
         val tomorrow = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }

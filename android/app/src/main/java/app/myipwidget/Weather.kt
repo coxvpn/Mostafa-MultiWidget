@@ -12,7 +12,11 @@ class HourPoint(val label: String, val temp: Int, val code: Int)
 /** [weekday] is Calendar.DAY_OF_WEEK; [label] is month/day. */
 class DayPoint(val weekday: Int, val label: String, val code: Int, val max: Int, val min: Int)
 
-class Forecast(val hours: List<HourPoint>, val days: List<DayPoint>)
+class Forecast(
+    val hours: List<HourPoint>, val days: List<DayPoint>,
+    val feels: Int? = null, val humidity: Int? = null, val windKmh: Int? = null,
+    val sunrise: String? = null, val sunset: String? = null,
+)
 
 /** [max] and [min] are today's highest and lowest temperature; [aqi] is the US air-quality index, or -1 when unknown. */
 data class WeatherInfo(val temp: Double, val code: Int, val max: Double, val min: Double, val aqi: Int)
@@ -88,7 +92,8 @@ object Weather {
     fun fetchForecast(lat: Double, lon: Double): Forecast? {
         val url = "https://api.open-meteo.com/v1/forecast?latitude=" + "%.4f".format(Locale.US, lat) +
             "&longitude=" + "%.4f".format(Locale.US, lon) +
-            "&hourly=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min" +
+            "&current=apparent_temperature,relative_humidity_2m,wind_speed_10m" +
+            "&hourly=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset" +
             "&forecast_days=7&timezone=auto"
         val body = IpLookup.httpGet(url, 100_000) ?: return null
         return try {
@@ -129,7 +134,15 @@ object Weather {
                     ),
                 )
             }
-            if (hours.isEmpty() && days.isEmpty()) null else Forecast(hours, days)
+            val current = json.optJSONObject("current")
+            fun curInt(key: String): Int? =
+                current?.optDouble(key, Double.NaN)?.takeIf { !it.isNaN() }?.let { Math.round(it).toInt() }
+            fun sunTime(key: String): String? =
+                daily.optJSONArray(key)?.optString(0)?.takeIf { it.length >= 16 }?.substring(11, 16)
+            if (hours.isEmpty() && days.isEmpty()) null else Forecast(
+                hours, days, curInt("apparent_temperature"), curInt("relative_humidity_2m"),
+                curInt("wind_speed_10m"), sunTime("sunrise"), sunTime("sunset"),
+            )
         } catch (e: Exception) {
             null
         }
@@ -204,8 +217,36 @@ object Weather {
         )
     }
 
-    /** When the saved weather was fetched (0 when there is none). */
-    fun updatedAt(context: Context): Long = prefs(context).getLong("time", 0L)
+    /** When the saved weather was read (0 = never), for the "10 minutes ago" line. */
+    fun cachedAt(context: Context): Long = prefs(context).getLong("time", 0L)
+
+    private fun coordKey(lat: Double, lon: Double) =
+        "w_" + String.format(Locale.US, "%.2f_%.2f", lat, lon)
+
+    /** Weather saved for one place (a widget with its own city), or null. */
+    fun cachedFor(context: Context, lat: Double, lon: Double): WeatherInfo? {
+        val raw = prefs(context).getString(coordKey(lat, lon), null) ?: return null
+        val p = raw.split(";")
+        if (p.size < 5) return null
+        return try {
+            WeatherInfo(p[0].toDouble(), p[1].toInt(), p[2].toDouble(), p[3].toDouble(), p[4].toInt())
+        } catch (e: Exception) { null }
+    }
+
+    fun cachedForAt(context: Context, lat: Double, lon: Double): Long =
+        prefs(context).getLong(coordKey(lat, lon) + "_time", 0L)
+
+    /** Reads the weather for one place if the saved copy is old. Background thread only. */
+    fun refreshForIfStale(context: Context, lat: Double, lon: Double, maxAgeMs: Long = FRESH_MS) {
+        val p = prefs(context)
+        val age = System.currentTimeMillis() - cachedForAt(context, lat, lon)
+        if (cachedFor(context, lat, lon) != null && age in 0..maxAgeMs) return
+        val info = fetch(lat, lon) ?: return
+        p.edit()
+            .putString(coordKey(lat, lon), "${info.temp};${info.code};${info.max};${info.min};${info.aqi}")
+            .putLong(coordKey(lat, lon) + "_time", System.currentTimeMillis())
+            .apply()
+    }
 
     fun clear(context: Context) {
         prefs(context).edit().clear().apply()
@@ -220,6 +261,11 @@ object Weather {
         val age = System.currentTimeMillis() - p.getLong("time", 0L)
         if (p.contains("temp") && age in 0..maxAgeMs) return
         val info = fetch(lat, lon) ?: return
+        // the same reading also goes to the per-place cache, for widgets of this city
+        p.edit()
+            .putString(coordKey(lat, lon), "${info.temp};${info.code};${info.max};${info.min};${info.aqi}")
+            .putLong(coordKey(lat, lon) + "_time", System.currentTimeMillis())
+            .apply()
         p.edit()
             .putFloat("temp", info.temp.toFloat())
             .putInt("code", info.code)
@@ -240,6 +286,17 @@ object Weather {
         71, 73, 75, 77, 85, 86 -> "❄️"              // snow
         95, 96, 99 -> "⛈️"                          // thunderstorm
         else -> "☁️"
+    }
+
+    /** The words for a weather code, for the weather tab. */
+    fun conditionRes(code: Int): Int = when (code) {
+        0 -> R.string.cond_clear
+        1, 2 -> R.string.cond_partly
+        45, 48 -> R.string.cond_fog
+        51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> R.string.cond_rain
+        71, 73, 75, 77, 85, 86 -> R.string.cond_snow
+        95, 96, 99 -> R.string.cond_thunder
+        else -> R.string.cond_cloudy
     }
 
     fun format(info: WeatherInfo): String = symbol(info.code) + " " + Math.round(info.temp) + "°C"

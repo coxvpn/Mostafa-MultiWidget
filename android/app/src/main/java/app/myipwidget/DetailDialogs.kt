@@ -43,11 +43,6 @@ object DetailDialogs {
     fun showPrices(activity: Activity) {
         val body = page(activity)
         val dialog = open(activity, activity.getString(R.string.prices_title), body, activity.getString(R.string.prices_chart_button)) { showRate(activity) }
-        loadPrices(activity, body) { dialog.isShowing }
-    }
-
-    /** The prices list is put into [body] (a dialog or a tab) and refreshed from the net while [alive] is true. */
-    fun loadPrices(activity: Activity, body: LinearLayout, alive: () -> Boolean) {
         fun render(p: Prices) {
             body.removeAllViews()
             if (p.isEmpty()) { body.addView(text(activity, activity.getString(R.string.prices_none), 14f)); return }
@@ -74,7 +69,7 @@ object DetailDialogs {
             val fresh = IpLookup.httpGet(Rate.URL, 600_000)?.let { Rate.prices(it) }
             if (fresh != null && !fresh.isEmpty()) Rate.savePrices(activity.applicationContext, fresh)
             activity.runOnUiThread {
-                if (activity.isFinishing || !alive()) return@runOnUiThread
+                if (activity.isFinishing || !dialog.isShowing) return@runOnUiThread
                 if (fresh != null && !fresh.isEmpty()) render(fresh)
             }
         }.start()
@@ -358,12 +353,6 @@ object DetailDialogs {
     // ------------------------------------------------------------ dollar
     fun showRate(activity: Activity) {
         val body = page(activity)
-        val dialog = open(activity, activity.getString(R.string.rate_dialog_title), body)
-        loadRateChart(activity, body) { dialog.isShowing }
-    }
-
-    /** The dollar chart is put into [body] (a dialog or a tab) and refreshed from the net while [alive] is true. */
-    fun loadRateChart(activity: Activity, body: LinearLayout, alive: () -> Boolean) {
         val chart = LineChart(activity).apply { textColor = 0xFF888888.toInt() }
         val stats = text(activity, "", 14f, true)
         val note = text(activity, activity.getString(R.string.rate_dialog_note), 12f, alpha = 0.7f)
@@ -374,6 +363,7 @@ object DetailDialogs {
         body.addView(stats)
         note.gravity = Gravity.CENTER
         body.addView(note)
+        val dialog = open(activity, activity.getString(R.string.rate_dialog_title), body)
 
         fun render(list: List<Long>) {
             val values = list.takeLast(30)
@@ -391,7 +381,7 @@ object DetailDialogs {
             val fresh = IpLookup.httpGet(Rate.URL, 600_000)?.let { Rate.history(it) }.orEmpty()
             if (fresh.isNotEmpty()) Rate.saveHistory(activity.applicationContext, fresh)
             activity.runOnUiThread {
-                if (activity.isFinishing || !alive()) return@runOnUiThread
+                if (activity.isFinishing || !dialog.isShowing) return@runOnUiThread
                 if (fresh.isNotEmpty()) render(fresh.mapNotNull { it.toLongOrNull() })
             }
         }.start()
@@ -400,21 +390,16 @@ object DetailDialogs {
     // ------------------------------------------------------------ weather
     fun showForecast(activity: Activity) {
         val body = page(activity)
-        val dialog = open(activity, activity.getString(R.string.forecast_title) + " \u00B7 " + Prefs.cityName(activity), body)
-        loadForecast(activity, body) { dialog.isShowing }
-    }
-
-    /** The forecast (next hours and next 7 days) is put into [body] (a dialog or a tab) while [alive] is true. */
-    fun loadForecast(activity: Activity, body: LinearLayout, alive: () -> Boolean) {
         val status = text(activity, activity.getString(R.string.forecast_loading), 14f)
         body.addView(status)
+        val dialog = open(activity, activity.getString(R.string.forecast_title) + " \u00B7 " + Prefs.cityName(activity), body)
         val lat = Prefs.cityLat(activity)
         val lon = Prefs.cityLon(activity)
         if (lat == null || lon == null) { status.text = activity.getString(R.string.forecast_failed); return }
         Thread {
             val forecast = Weather.fetchForecast(lat, lon)
             activity.runOnUiThread {
-                if (activity.isFinishing || !alive()) return@runOnUiThread
+                if (activity.isFinishing || !dialog.isShowing) return@runOnUiThread
                 if (forecast == null) { status.text = activity.getString(R.string.forecast_failed); return@runOnUiThread }
                 body.removeView(status)
                 fillForecast(activity, body, forecast)
@@ -430,17 +415,20 @@ object DetailDialogs {
                 layoutDirection = View.LAYOUT_DIRECTION_LTR
                 setPadding(0, dp(activity, 6), 0, dp(activity, 10))
             }
-            for (hour in forecast.hours) {
+            for ((index, hour) in forecast.hours.withIndex()) {
                 val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-                column.addView(text(activity, hour.label, 11f, alpha = 0.7f).apply { gravity = Gravity.CENTER })
+                // the strip runs left to right: "now" first at the left, later hours to the right
+                val label = if (index == 0) activity.getString(R.string.weather_now_label) else hour.label
+                column.addView(text(activity, label, 11f, index == 0, if (index == 0) 1f else 0.7f).apply { gravity = Gravity.CENTER })
                 column.addView(text(activity, Weather.symbol(hour.code), 22f).apply { gravity = Gravity.CENTER })
                 column.addView(text(activity, hour.temp.toString() + "\u00B0", 14f, true).apply { gravity = Gravity.CENTER })
                 strip.addView(column, LinearLayout.LayoutParams(dp(activity, 54), LinearLayout.LayoutParams.WRAP_CONTENT))
             }
-            // left to right, opening at the current hour (in the Persian layout a scroll view starts at its right end, i.e. tomorrow)
             body.addView(HorizontalScrollView(activity).apply {
-                layoutDirection = View.LAYOUT_DIRECTION_LTR
                 isHorizontalScrollBarEnabled = false
+                // the app is RTL, which would start this strip scrolled to its right end
+                // (the latest hour); force LTR so "now" is visible first at the left
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
                 addView(strip)
                 post { scrollTo(0, 0) }
             })
@@ -465,5 +453,302 @@ object DetailDialogs {
                 body.addView(row)
             }
         }
+    }
+
+    // ------------------------------------------------------------ stats: usage chart + charging
+    /** The stats page behind the bottom tile: the 7-day usage chart and the charging details. */
+    fun showStats(activity: Activity, onGrant: () -> Unit) {
+        val body = page(activity)
+        body.addView(section(activity, activity.getString(R.string.card_usage)))
+        val chart = UsageChart(activity)
+        chart.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 150))
+        body.addView(chart)
+        val legend = text(activity, activity.getString(R.string.forecast_loading), 12f, alpha = 0.75f)
+        body.addView(legend)
+        body.addView(section(activity, activity.getString(R.string.card_battery)))
+        val info = ChargeInfo.read(activity)
+        if (info != null) {
+            val line = if (info.charging) {
+                val source = activity.getString(when (info.source) {
+                    3 -> R.string.charge_wireless; 2 -> R.string.charge_usb; else -> R.string.charge_cable
+                })
+                activity.getString(R.string.charge_on, source, info.level)
+            } else activity.getString(R.string.charge_off, info.level)
+            body.addView(text(activity, line, 14f).apply { gravity = Gravity.RIGHT })
+        }
+        val last = lastChargeLines(activity)
+        body.addView(text(
+            activity,
+            if (last.isEmpty()) activity.getString(R.string.charge_card_none) else last.joinToString("\n"),
+            13f,
+        ).apply { gravity = Gravity.RIGHT; setPadding(0, dp(activity, 8), 0, dp(activity, 4)) })
+        val dialog = open(activity, activity.getString(R.string.stats_title), body)
+        val names = activity.resources.getStringArray(R.array.day_short)
+        Thread {
+            val data = Usage.history(activity.applicationContext, 7)
+            activity.runOnUiThread {
+                if (activity.isFinishing || !dialog.isShowing) return@runOnUiThread
+                if (data.isEmpty()) {
+                    legend.text = activity.getString(R.string.usage_no_access)
+                    body.addView(android.widget.Button(activity).apply {
+                        text = activity.getString(R.string.week_grant)
+                        setOnClickListener { dialog.dismiss(); onGrant() }
+                    }, 2)
+                } else {
+                    chart.labels = (data.size - 1 downTo 0).map { back ->
+                        val c = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -back) }
+                        names[c.get(java.util.Calendar.DAY_OF_WEEK) % 7]
+                    }
+                    chart.data = data
+                    val sum = data.sumOf { maxOf(0L, it.wifi) + maxOf(0L, it.mobile) }
+                    legend.text = activity.getString(
+                        R.string.chart_legend,
+                        android.text.format.Formatter.formatShortFileSize(activity, sum),
+                    )
+                }
+            }
+        }.start()
+    }
+
+    // ------------------------------------------------------------ tab contents (1.21.42)
+    /** The rate tab: currency, gold and coin groups; percent change where a previous value is known. */
+    fun loadPricesTab(activity: Activity, body: LinearLayout, ageText: () -> String) {
+        fun percentText(change: Double?): TextView? {
+            if (change == null || change == 0.0) return null
+            val up = change > 0
+            return text(
+                activity,
+                (if (up) "\u25B2 " else "\u25BC ") + String.format(Locale.US, "%.2f%%", Math.abs(change)),
+                13f, true,
+            ).apply { setTextColor(if (up) 0xFF27AE60.toInt() else 0xFFE5484D.toInt()) }
+        }
+        fun render(p: Prices) {
+            body.removeAllViews()
+            val age = ageText()
+            val updatedLine = listOfNotNull(
+                p.updated?.let { activity.getString(R.string.prices_updated, it) },
+                age.ifEmpty { null },
+            ).joinToString(" \u00B7 ")
+            if (updatedLine.isNotEmpty()) {
+                body.addView(text(activity, updatedLine, 12f, alpha = 0.7f).apply { setPadding(0, 0, 0, dp(activity, 4)) })
+            }
+            if (p.isEmpty()) { body.addView(text(activity, activity.getString(R.string.prices_none), 14f)); return }
+            val order = listOf(R.string.prices_currency, R.string.prices_gold, R.string.prices_coin)
+            for (group in p.groups.sortedBy { order.indexOf(it.titleRes).let { i -> if (i < 0) order.size else i } }) {
+                if (group.lines.isEmpty()) continue
+                val card = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundResource(R.drawable.card_bg)
+                    setPadding(dp(activity, 16), dp(activity, 12), dp(activity, 16), dp(activity, 12))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(activity, 12) }
+                }
+                card.addView(text(activity, activity.getString(group.titleRes), 16f, true).apply {
+                    setTextColor(0xFF3D6FE0.toInt())
+                })
+                for (line in group.lines) {
+                    val row = LinearLayout(activity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, dp(activity, 7), 0, dp(activity, 7))
+                    }
+                    row.addView(text(activity, line.label, 15f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f))
+                    val change = when (line.label) {
+                        "\u062F\u0644\u0627\u0631" -> Rate.changePercent(activity)
+                        "\u06AF\u0631\u0645 18 \u062A\u0647\u0631\u0627\u0646" -> Rate.goldChangePercent(activity)
+                        else -> null
+                    }
+                    percentText(change)?.let {
+                        it.layoutDirection = View.LAYOUT_DIRECTION_LTR
+                        row.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                            marginEnd = dp(activity, 10)
+                        })
+                    }
+                    row.addView(
+                        text(activity, line.value + (if (line.unit.isEmpty()) "" else " " + line.unit), 15f, true).apply {
+                            gravity = Gravity.END
+                            layoutDirection = View.LAYOUT_DIRECTION_LTR
+                        },
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+                    )
+                    card.addView(row)
+                }
+                body.addView(card)
+            }
+            body.addView(dollarChartCard(activity))
+        }
+        render(Rate.savedPrices(activity))
+        Thread {
+            val fresh = IpLookup.httpGet(Rate.URL, 600_000)?.let { Rate.prices(it) }
+            if (fresh != null && !fresh.isEmpty()) Rate.savePrices(activity.applicationContext, fresh)
+            activity.runOnUiThread {
+                if (activity.isFinishing) return@runOnUiThread
+                if (fresh != null && !fresh.isEmpty()) render(fresh)
+            }
+        }.start()
+    }
+
+
+    /** The dollar chart inside the rate tab: daily (intraday posts), weekly and monthly
+     *  (one value recorded per day on this phone, so those two fill up over time). */
+    private fun dollarChartCard(activity: Activity): LinearLayout {
+        Rate.seedToday(activity)
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.card_bg)
+            setPadding(dp(activity, 16), dp(activity, 12), dp(activity, 16), dp(activity, 12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(activity, 12) }
+        }
+        card.addView(text(activity, activity.getString(R.string.prices_chart_button), 16f, true).apply {
+            setTextColor(0xFF3D6FE0.toInt())
+        })
+        val chart = LineChart(activity).apply { textColor = 0xFF888888.toInt() }
+        val stats = text(activity, "", 14f, true).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER
+            setPadding(0, dp(activity, 8), 0, dp(activity, 2))
+        }
+        val note = text(activity, "", 12f, alpha = 0.7f).apply { gravity = Gravity.CENTER }
+        var mode = 0   // 0 daily, 1 weekly, 2 monthly
+        val selector = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(activity, 10), 0, dp(activity, 4))
+        }
+        val modeButtons = ArrayList<android.widget.Button>()
+        fun renderChart() {
+            val values = when (mode) {
+                1 -> Rate.dailySeries(activity, 7)
+                2 -> Rate.dailySeries(activity, 30)
+                else -> Rate.savedHistory(activity).takeLast(30)
+            }
+            for ((i, b) in modeButtons.withIndex()) {
+                b.alpha = if (i == mode) 1f else 0.55f
+                b.setTypeface(b.typeface, if (i == mode) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            }
+            if (values.size < 2) {
+                chart.visibility = View.GONE
+                stats.text = if (values.size == 1) String.format(Locale.US, "$ %,d", values.last())
+                    else activity.getString(R.string.rate_none)
+            } else {
+                chart.visibility = View.VISIBLE
+                chart.values = values.map { it.toDouble() }
+                stats.text = String.format(
+                    Locale.US, "\u25BC %,d    \u25B2 %,d    $ %,d",
+                    values.min(), values.max(), values.last(),
+                )
+            }
+            note.text = if (mode == 0) activity.getString(R.string.rate_dialog_note)
+                else activity.getString(R.string.chart_fills_note, values.size)
+        }
+        for ((i, labelRes) in listOf(R.string.chart_daily, R.string.chart_weekly, R.string.chart_monthly).withIndex()) {
+            val b = android.widget.Button(activity).apply {
+                text = activity.getString(labelRes)
+                textSize = 14f
+                setOnClickListener { mode = i; renderChart() }
+            }
+            modeButtons.add(b)
+            selector.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (i > 0) marginStart = dp(activity, 8)
+            })
+        }
+        card.addView(selector)
+        card.addView(chart, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 170)))
+        card.addView(stats)
+        card.addView(note)
+        renderChart()
+        // fresh intraday points for the daily mode, like the old chart dialog did
+        Thread {
+            val fresh = IpLookup.httpGet(Rate.URL, 600_000)?.let { Rate.history(it) }.orEmpty()
+            if (fresh.isNotEmpty()) {
+                Rate.saveHistory(activity.applicationContext, fresh)
+                fresh.lastOrNull()?.let { Rate.seedToday(activity.applicationContext) }
+            }
+            activity.runOnUiThread { if (!activity.isFinishing && fresh.isNotEmpty()) renderChart() }
+        }.start()
+        return card
+    }
+
+    /** The weather tab: current conditions and details, then the hourly (left to right) and daily forecast. */
+    fun loadWeatherTab(activity: Activity, body: LinearLayout, ageText: () -> String) {
+        body.removeAllViews()
+        val cached = Weather.cached(activity)
+        val head = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.card_c0)
+            setPadding(dp(activity, 16), dp(activity, 16), dp(activity, 16), dp(activity, 16))
+        }
+        head.addView(text(activity, Prefs.cityName(activity), 15f, true))
+        if (cached != null) {
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(activity, 6), 0, dp(activity, 2))
+            }
+            row.addView(text(activity, Weather.symbol(cached.code), 40f))
+            row.addView(text(activity, Math.round(cached.temp).toString() + "\u00B0", 52f, true).apply {
+                setPadding(dp(activity, 10), 0, dp(activity, 10), 0)
+            })
+            row.addView(text(activity, activity.getString(Weather.conditionRes(cached.code)), 17f, true))
+            head.addView(row)
+            head.addView(text(
+                activity,
+                activity.getString(R.string.weather_range, Math.round(cached.max), Math.round(cached.min)),
+                14f, alpha = 0.85f,
+            ))
+            if (cached.aqi >= 0) {
+                head.addView(text(activity, activity.getString(R.string.weather_aqi, cached.aqi), 14f, alpha = 0.85f).apply {
+                    setPadding(0, dp(activity, 3), 0, 0)
+                })
+            }
+            val age = ageText()
+            if (age.isNotEmpty()) {
+                head.addView(text(activity, age, 12f, alpha = 0.7f).apply { setPadding(0, dp(activity, 6), 0, 0) })
+            }
+        }
+        body.addView(head)
+        val status = text(activity, activity.getString(R.string.forecast_loading), 14f).apply {
+            setPadding(0, dp(activity, 14), 0, 0)
+        }
+        body.addView(status)
+        val lat = Prefs.cityLat(activity)
+        val lon = Prefs.cityLon(activity)
+        if (lat == null || lon == null) { status.text = activity.getString(R.string.forecast_failed); return }
+        Thread {
+            val forecast = Weather.fetchForecast(lat, lon)
+            activity.runOnUiThread {
+                if (activity.isFinishing) return@runOnUiThread
+                if (forecast == null) { status.text = activity.getString(R.string.forecast_failed); return@runOnUiThread }
+                body.removeView(status)
+                val details = ArrayList<String>()
+                forecast.feels?.let { details.add(activity.getString(R.string.weather_feels, it)) }
+                forecast.humidity?.let { details.add(activity.getString(R.string.weather_humidity, it)) }
+                forecast.windKmh?.let { details.add(activity.getString(R.string.weather_wind, it)) }
+                forecast.sunrise?.let { details.add(activity.getString(R.string.weather_sunrise, it)) }
+                forecast.sunset?.let { details.add(activity.getString(R.string.weather_sunset, it)) }
+                if (details.isNotEmpty()) {
+                    val card = LinearLayout(activity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setBackgroundResource(R.drawable.card_bg)
+                        setPadding(dp(activity, 16), dp(activity, 12), dp(activity, 16), dp(activity, 12))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                        ).apply { topMargin = dp(activity, 12) }
+                    }
+                    for (line in details) {
+                        card.addView(text(activity, line, 15f).apply { setPadding(0, dp(activity, 4), 0, dp(activity, 4)) })
+                    }
+                    body.addView(card)
+                }
+                val forecastBody = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, dp(activity, 16), 0, 0)
+                }
+                fillForecast(activity, forecastBody, forecast)
+                body.addView(forecastBody)
+            }
+        }.start()
     }
 }

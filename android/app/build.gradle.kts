@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace = "app.myipwidget"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "app.myipwidget"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 104
-        versionName = "1.21.38"
+        targetSdk = 35
+        versionCode = 109
+        versionName = "1.21.43"
     }
 
     // The private key: the build machine gets it from the repository's Secrets (see README), it is not in the code.

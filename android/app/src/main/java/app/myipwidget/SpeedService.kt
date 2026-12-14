@@ -42,6 +42,8 @@ class SpeedService : Service() {
     private var down = 0.0
     private var up = 0.0
     private var ticks = 0
+    private var lastIpCheck = 0L
+    private var lastExtrasCheck = 0L
     private var flagShown: String? = null
     private var asForeground = false
     // far in the future and fixed: the system lists the newest notification first, so this one stays on top
@@ -51,6 +53,9 @@ class SpeedService : Service() {
         private fun changed() {
             val app = applicationContext
             if (NetWatch.networkChanged(app)) {
+                // the saved flag is from the old connection (VPN just went off, net just
+                // dropped): drop it at once so the next tick does not redraw the old flag
+                IpLookup.invalidate(app)
                 IpWidget.refresh(app, force = true)
                 NetWatch.scheduleLater(app, 8000)
             }
@@ -59,6 +64,8 @@ class SpeedService : Service() {
         override fun onAvailable(network: android.net.Network) = changed()
         override fun onLost(network: android.net.Network) = changed()
         override fun onCapabilitiesChanged(network: android.net.Network, caps: NetworkCapabilities) = changed()
+        // switching only the VPN server: same network, new tunnel interface / DNS
+        override fun onLinkPropertiesChanged(network: android.net.Network, link: android.net.LinkProperties) = changed()
     }
 
     private val batteryReceiver = object : android.content.BroadcastReceiver() {
@@ -74,14 +81,34 @@ class SpeedService : Service() {
             if (!running) return
             try {
                 measure()
-                if (ticks % 20 == 0) refreshExtras()
+                // extras and the IP safety check every ~20 seconds of real time,
+                // whatever redraw interval was chosen
+                val nowMs = System.currentTimeMillis()
+                if (nowMs - lastExtrasCheck >= 20_000L) {
+                    lastExtrasCheck = nowMs
+                    refreshExtras()
+                    checkIp()
+                }
                 ticks++
                 render()
             } catch (e: Exception) {
                 // never let one bad second stop the service
             }
-            handler.postDelayed(this, 1000)
+            handler.postDelayed(this, tickDelayMs())
         }
+    }
+
+    /**
+     * The redraw interval the person chose (1, 2 or 5 seconds). With the screen off nobody
+     * sees the speed, so it slows to 15 seconds and saves battery; the flag safety check
+     * still runs on those ticks.
+     */
+    private fun tickDelayMs(): Long {
+        val chosen = Prefs.noticeIntervalSec(this) * 1000L
+        val interactive = try {
+            getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true
+        } catch (e: Exception) { true }
+        return if (interactive) chosen else maxOf(chosen, 15_000L)
     }
 
     override fun onCreate() {
@@ -215,6 +242,31 @@ class SpeedService : Service() {
         }.start()
     }
 
+    /**
+     * Safety net for the flag, checked every 20 seconds. The network callback is the fast
+     * path, but it can be missed (app killed, event consumed too early, VPN server changed
+     * without a network change); without this the notification redrew the saved flag forever.
+     */
+    private fun checkIp() {
+        val app = applicationContext
+        val now = System.currentTimeMillis()
+        if (NetWatch.networkChanged(app)) {
+            IpLookup.invalidate(app)
+            lastIpCheck = now
+            IpWidget.refresh(app, force = true)
+            NetWatch.scheduleLater(app, 8000)
+            return
+        }
+        if (now - lastIpCheck < 60_000L) return
+        val offline = IpLookup.isOffline(app)
+        val stale = IpLookup.cacheAgeMs(app) > 5 * 60_000L
+        // back online after a failure, or the flag is simply old: look again (at most once a minute)
+        if ((offline && NetWatch.isOnline(app)) || (!offline && stale)) {
+            lastIpCheck = now
+            IpWidget.refresh(app, force = true)
+        }
+    }
+
     // ------------------------------------------------------------------ showing
     /** True when the main notification has something to show: the speed, or any of the extra lines. */
     private fun hasMain(): Boolean = Prefs.showSpeedNotice(this) || Prefs.noticeTemp(this) || Prefs.noticeDate(this) || Prefs.noticeRate(this) ||
@@ -265,13 +317,6 @@ class SpeedService : Service() {
     private val LRM = "\u200E"
     private val DOT = "  \u00B7  "
 
-    /** "  ·  updated 14:30" after the temperature and the rate in the expanded text. */
-    private fun stamp(millis: Long): String {
-        if (millis <= 0L) return ""
-        val clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(millis))
-        return DOT + FSI + getString(R.string.notice_updated, LRM + clock + LRM) + PDI
-    }
-
     /** Weather and city: "14°C · Karaj" (empty when off or unknown). */
     private fun tempPart(withAqi: Boolean): String {
         if (!Prefs.noticeTemp(this) || !Prefs.hasCity(this)) return ""
@@ -279,8 +324,7 @@ class SpeedService : Service() {
         return LRM + Weather.format(weather) +
             (if (withAqi && weather.aqi > 0) DOT + "AQI " + weather.aqi else "") +
             DOT + FSI + (if (withAqi) Prefs.cityLabel(this) else Prefs.cityName(this)) + PDI + LRM +
-            (if (withAqi && !Prefs.noticeDate(this)) (Occasions.today()?.let { DOT + FSI + Occasions.sign(it) + PDI } ?: "") else "") +
-            (if (withAqi) stamp(Weather.updatedAt(this)) else "")
+            (if (withAqi && !Prefs.noticeDate(this)) (Occasions.today()?.let { DOT + FSI + Occasions.sign(it) + PDI } ?: "") else "")
     }
 
     /** The Persian part of the date line, made a little bigger in the expanded text. */
@@ -301,11 +345,11 @@ class SpeedService : Service() {
         return FSI + PersianDate.full(java.util.Calendar.getInstance()).substringBefore("\n") + PDI
     }
 
-    private fun ratePart(withTime: Boolean): String {
+    private fun ratePart(): String {
         if (!Prefs.noticeRate(this)) return ""
         val rate = Rate.cached(this) ?: return ""
         val arrow = when (Rate.trend(this)) { 1 -> "\u25B2 "; -1 -> "\u25BC "; else -> "" }
-        return LRM + arrow + Rate.format(rate) + (if (withTime) stamp(Rate.updatedAt(this)) else "")
+        return LRM + arrow + Rate.format(rate)
     }
 
     private fun usagePart(): String {
@@ -338,7 +382,7 @@ class SpeedService : Service() {
         val keys = Prefs.noticeOrder(this)
         fun longOf(key: String): String = when (key) {
             "temp" -> tempPart(true)
-            "rate" -> ratePart(true)
+            "rate" -> ratePart()
             "usage" -> usagePart()
             "date" -> datePart()
             else -> azanPart(true)
@@ -349,7 +393,6 @@ class SpeedService : Service() {
             "prayer" -> if (Prefs.noticePrayer(this)) shortDate() else ""
             "date" -> if (Prefs.noticePrayer(this)) "" else shortDate()
             "temp" -> tempPart(false)
-            "rate" -> ratePart(false)
             else -> longOf(key)
         }
         val longs = keys.map { it to longOf(it) }.filter { it.second.isNotEmpty() }

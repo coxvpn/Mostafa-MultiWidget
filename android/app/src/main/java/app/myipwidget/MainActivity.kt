@@ -55,6 +55,29 @@ class MainActivity : Activity() {
     private lateinit var checkFlagNotice: CheckBox
     private var currentIp: String = ""
 
+    // split out of this activity: city choice, update check, settings choice dialogs
+    private val choices by lazy { SettingsChoices(this) }
+    private val cityPicker by lazy {
+        CityPicker(this, onChosen = {
+            checkWeather.isChecked = true
+            showExtras()
+            updateExtras(0L)
+        }, onFinished = { })
+    }
+    private val updateChecker by lazy {
+        UpdateChecker(this) { available ->
+            findViewById<View>(R.id.update_dot).visibility = if (available) View.VISIBLE else View.GONE
+        }
+    }
+    private var showSettingsPage: (Boolean) -> Unit = { }
+
+    // the five bottom tabs: home, calendar, weather, stats, rates
+    private var currentTab = 0
+    private val tabPages = ArrayList<View>()
+    private val tabButtons = ArrayList<LinearLayout>()
+    private var weatherColumn: LinearLayout? = null
+    private var rateColumn: LinearLayout? = null
+
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(Prefs.localized(base))
     }
@@ -62,6 +85,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        applyWindowInsets()
 
         flagView = findViewById(R.id.flag)
         countryView = findViewById(R.id.country)
@@ -76,26 +100,25 @@ class MainActivity : Activity() {
 
         refreshButton = findViewById(R.id.refresh)
         refreshButton.setOnClickListener { refresh() }
-        findViewById<View>(R.id.card_rate).setOnClickListener { showTab("rate") }
+        findViewById<View>(R.id.card_rate).setOnClickListener { showTab(4) }
         findViewById<View>(R.id.card_battery).setOnClickListener { DetailDialogs.showChargeLog(this) }
         findViewById<View>(R.id.card_top_apps).setOnClickListener {
             DetailDialogs.showTopApps(this) { grantUsage.performClick() }
         }
         findViewById<View>(R.id.card_usage).setOnClickListener { DetailDialogs.showWeek(this) { grantUsage.performClick() } }
-        // the weather card: the forecast, or (while no city is chosen) the choice of the city
-        findViewById<View>(R.id.tile_weather).setOnClickListener {
-            if (Prefs.hasCity(this) && Weather.cached(this) != null) showTab("weather") else askCity()
-        }
+        findViewById<View>(R.id.tile_weather).setOnClickListener { showTab(2) }
         ipView.setOnClickListener { copyIp() }
 
         checkWeather.isChecked = Prefs.showWeather(this)
         checkWeather.setOnCheckedChangeListener { _, checked ->
             Prefs.setShowWeather(this, checked)
+            if (checked && !Prefs.hasCity(this)) cityPicker.askCity()
             updateExtras()
         }
         checkUsage.isChecked = Prefs.showUsage(this)
         checkUsage.setOnCheckedChangeListener { _, checked ->
             Prefs.setShowUsage(this, checked)
+            if (checked && !Usage.hasAccess(this)) grantUsage.performClick()
             updateExtras()
         }
         findViewById<CheckBox>(R.id.check_gold).apply {
@@ -132,6 +155,7 @@ class MainActivity : Activity() {
                 Prefs.setShowPrayer(this@MainActivity, checked)
                 if (checked && !Prefs.hasCity(this@MainActivity)) {
                     Toast.makeText(this@MainActivity, R.string.no_city_for_azan, Toast.LENGTH_LONG).show()
+                    cityPicker.askCity()
                 }
                 updateExtras()
             }
@@ -178,24 +202,24 @@ class MainActivity : Activity() {
             }
         }
         findViewById<Button>(R.id.choose_theme).apply {
-            text = getString(R.string.theme_button, themeName(Prefs.theme(this@MainActivity)))
-            setOnClickListener { askTheme(this) }
+            text = getString(R.string.theme_button, choices.themeName(Prefs.theme(this@MainActivity)))
+            setOnClickListener { choices.askTheme(this) }
         }
         findViewById<Button>(R.id.icon_style).apply {
-            text = getString(R.string.icon_style_button, iconStyleName(Prefs.iconStyle(this@MainActivity)))
-            setOnClickListener { askIconStyle(this) }
+            text = getString(R.string.icon_style_button, choices.iconStyleName(Prefs.iconStyle(this@MainActivity)))
+            setOnClickListener { choices.askIconStyle(this) }
         }
         findViewById<Button>(R.id.hijri_shift).apply {
-            text = getString(R.string.hijri_shift_button, hijriShiftName(Prefs.hijriShift(this@MainActivity)))
-            setOnClickListener { askHijriShift(this) }
+            text = getString(R.string.hijri_shift_button, choices.hijriShiftName(Prefs.hijriShift(this@MainActivity)))
+            setOnClickListener { choices.askHijriShift(this) }
         }
         findViewById<Button>(R.id.choose_layout).apply {
-            text = getString(R.string.layout_button, layoutName(Prefs.layout(this@MainActivity)))
-            setOnClickListener { askLayout(this) }
+            text = getString(R.string.layout_button, choices.layoutName(Prefs.layout(this@MainActivity)))
+            setOnClickListener { choices.askLayout(this) }
         }
         findViewById<Button>(R.id.choose_language).apply {
-            text = getString(R.string.language_button, languageName(Prefs.language(this@MainActivity)))
-            setOnClickListener { askLanguage() }
+            text = getString(R.string.language_button, choices.languageName(Prefs.language(this@MainActivity)))
+            setOnClickListener { choices.askLanguage() }
         }
         // the choices for the notification bar are under a drop-down
         val noticeBody = findViewById<View>(R.id.notice_body)
@@ -208,9 +232,18 @@ class MainActivity : Activity() {
             noticeBody.visibility = if (open) View.VISIBLE else View.GONE
             noticeToggle.text = getString(if (open) R.string.notice_toggle_open else R.string.notice_toggle_closed)
         }
-        findViewById<Button>(R.id.check_update).setOnClickListener { checkUpdate() }
-        buildCalendar()
-        buildBeepSlots()
+        findViewById<Button>(R.id.check_update).setOnClickListener { updateChecker.checkUpdate() }
+        // only a small red dot on the home screen when a new version waits;
+        // tapping it opens the update section in settings
+        findViewById<View>(R.id.update_dot).setOnClickListener {
+            showSettingsPage(true)
+            val page = findViewById<android.widget.ScrollView>(R.id.settings_page)
+            page.post { page.fullScroll(View.FOCUS_DOWN) }
+        }
+        setupTabs()
+        setupNoticeInterval()
+        findViewById<View>(R.id.tile_date).setOnClickListener { showTab(1) }
+        choices.buildBeepSlots()
         setupAlertsAndTools()
         colorizeCards()
         // the flag and IP, or the clock, in the widget and on the first page: exactly one is ticked
@@ -234,56 +267,36 @@ class MainActivity : Activity() {
             beepTimes.visibility = if (open) View.VISIBLE else View.GONE
             beepToggle.text = getString(if (open) R.string.beep_times_open else R.string.beep_times_closed)
         }
-        // three tabs at the bottom (home, calendar, tools); the three lines at the top open and close the settings page
-        val pageIds = linkedMapOf(
-            "home" to R.id.home_page, "weather" to R.id.weather_page, "rate" to R.id.rate_page,
-            "calendar" to R.id.calendar_page, "tools" to R.id.tools_page, "settings" to R.id.settings_page,
-        )
-        val navIds = linkedMapOf(
-            "home" to R.id.nav_home, "weather" to R.id.nav_weather, "rate" to R.id.nav_rate,
-            "calendar" to R.id.nav_calendar, "tools" to R.id.nav_tools,
-        )
+        // the main page shows the data; the three lines at the top open and close the settings page
+        val dataPage = findViewById<View>(R.id.data_page)
         val settingsPage = findViewById<View>(R.id.settings_page)
         val menu = findViewById<TextView>(R.id.menu_button)
         val title = findViewById<TextView>(R.id.page_title)
         val subtitle = findViewById<TextView>(R.id.page_subtitle)
         val updateBox = findViewById<View>(R.id.update_box)
-        findViewById<View>(R.id.bottom_nav).layoutDirection =
-            if (Prefs.language(this) == "en") View.LAYOUT_DIRECTION_LTR else View.LAYOUT_DIRECTION_RTL
-        var tab = "home"
-        fun showPage(key: String) {
-            val settings = key == "settings"
-            if (!settings) tab = key
-            // the details are looked up when their tab opens
-            if (key == "weather") loadWeatherTab()
-            if (key == "rate") loadRateTab()
-            for ((name, id) in pageIds) findViewById<View>(id).visibility = if (name == key) View.VISIBLE else View.GONE
-            menu.text = if (settings) "\u2715" else "\u2630"
-            title.text = getString(if (settings) R.string.settings_title else R.string.app_name)
-            title.gravity = if (settings) android.view.Gravity.END else android.view.Gravity.START
-            subtitle.visibility = if (settings) View.VISIBLE else View.GONE
-            updateBox.visibility = if (settings) View.GONE else View.VISIBLE
-            for ((name, id) in navIds) findViewById<TextView>(id).apply {
-                val selected = !settings && name == key
-                alpha = if (selected) 1f else 0.55f
-                setTextColor(if (selected) 0xFF3D6FE0.toInt() else 0xFF444444.toInt())
-                typeface = if (selected) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+        fun showSettings(on: Boolean) {
+            settingsPage.visibility = if (on) View.VISIBLE else View.GONE
+            if (on) {
+                for (page in tabPages) page.visibility = View.GONE
+            } else {
+                showTab(currentTab, reload = false)
             }
+            menu.text = if (on) "\u2715" else "\u2630"
+            if (on) title.text = getString(R.string.settings_title)
+            title.gravity = if (on) android.view.Gravity.END else android.view.Gravity.START
+            subtitle.visibility = if (on) View.VISIBLE else View.GONE
+            updateBox.visibility = if (on) View.GONE else View.VISIBLE
+            findViewById<View>(R.id.bottom_tiles).visibility = if (on) View.GONE else View.VISIBLE
         }
-        for ((name, id) in navIds) findViewById<View>(id).setOnClickListener { showPage(name) }
-        // the calendar tile on the home page: a tap opens the calendar tab (the details)
-        findViewById<View>(R.id.first_tiles).setOnClickListener { showPage("calendar") }
-        showTab = { showPage(it) }
-        menu.setOnClickListener { showPage(if (settingsPage.visibility == View.VISIBLE) tab else "settings") }
-        // the back key: from the settings to the tab, from another tab to the home tab, and only then out of the app
+        showSettingsPage = { showSettings(it) }
+        menu.setOnClickListener { showSettings(settingsPage.visibility != View.VISIBLE) }
         backToData = {
             when {
-                settingsPage.visibility == View.VISIBLE -> { showPage(tab); true }
-                tab != "home" -> { showPage("home"); true }
+                settingsPage.visibility == View.VISIBLE -> { showSettings(false); true }
+                currentTab != 0 -> { showTab(0); true }
                 else -> false
             }
         }
-        showPage("home")
         val beepBody = findViewById<View>(R.id.beep_body)
         findViewById<CheckBox>(R.id.check_beep_enabled).apply {
             isChecked = Prefs.beepEnabled(this@MainActivity)
@@ -291,6 +304,7 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, checked ->
                 Prefs.setBeepEnabled(this@MainActivity, checked)
                 beepBody.visibility = if (checked) View.VISIBLE else View.GONE
+                if (checked) askNotificationPermission()
                 Beeper.schedule(this@MainActivity)
             }
         }
@@ -305,16 +319,24 @@ class MainActivity : Activity() {
         }
         Beeper.schedule(this)
         Beeper.scheduleAzan(this)
-        // the first time: nothing is switched on and the phone is asked for nothing. The person turns on the
-        // notification bar, the usage access, the position, the battery setting and the widget himself (settings / tools).
+        // the first time: the notification bar is on by default and its permission is
+        // asked right away; every other permission is asked when its feature is switched on.
         if (!Prefs.firstRunDone(this)) {
             Prefs.setFirstRunDone(this)
-            Prefs.setNoticeEnabled(this, false)
+            Prefs.setNoticeEnabled(this, true)
+            Prefs.setShowSpeedNotice(this, true)
+            askNotificationPermission()
+            if (!Prefs.hasCity(this)) {
+                // without a city there is no weather and no prayer time: Tehran until another is chosen
+                Prefs.setCity(this, "\u062A\u0647\u0631\u0627\u0646", 35.6892, 51.3890)
+                Prefs.setShowWeather(this, true)
+                checkWeather.isChecked = true
+            }
         }
         SpeedService.sync(this)
         findViewById<Button>(R.id.choose_beep_sound).apply {
-            text = getString(R.string.beep_sound_button, soundName(Prefs.beepSound(this@MainActivity)))
-            setOnClickListener { askSound(this) }
+            text = getString(R.string.beep_sound_button, choices.soundName(Prefs.beepSound(this@MainActivity)))
+            setOnClickListener { choices.askSound(this) }
         }
         findViewById<Button>(R.id.about).setOnClickListener { showAbout() }
         findViewById<Button>(R.id.add_widget).setOnClickListener { addWidget() }
@@ -341,7 +363,7 @@ class MainActivity : Activity() {
             Prefs.setShowFlagNotice(this, checked)
             noticeChanged(checked)
         }
-        findViewById<Button>(R.id.choose_city).setOnClickListener { askCity() }
+        findViewById<Button>(R.id.choose_city).setOnClickListener { cityPicker.askCity() }
         grantUsage.setOnClickListener {
             try {
                 startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
@@ -356,217 +378,21 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.battery).setOnClickListener { requestUnrestricted() }
     }
 
-    private fun soundName(index: Int): String =
-        if (index >= 20) getString(R.string.sound_custom, Prefs.beepCustomName(this).ifEmpty { "-" })
-        else resources.getStringArray(R.array.beep_sound_names)[index]
-
-    /** A list of short melodies; each one is played once when it is touched. */
-    private var soundButton: Button? = null
-
-    private fun askSound(button: Button) {
-        soundButton = button
-        var chosen = Prefs.beepSound(this)
-        val items = resources.getStringArray(R.array.beep_sound_names) + getString(R.string.sound_from_phone)
-        AlertDialog.Builder(this)
-            .setTitle(R.string.beep_sound_title)
-            .setSingleChoiceItems(items, chosen) { dialog, which ->
-                if (which >= 20) {
-                    // a sound file from the phone
-                    dialog.dismiss()
-                    val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "audio/*"
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-                    }
-                    try { startActivityForResult(pick, 7) } catch (e: Exception) { }
-                } else {
-                    chosen = which
-                    Thread { Beeper.play(applicationContext, which) }.start()
-                }
-            }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                if (chosen < 20) {
-                    Prefs.setBeepSound(this, chosen)
-                    button.text = getString(R.string.beep_sound_button, soundName(chosen))
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if ((requestCode == 31 || requestCode == 32) && resultCode == RESULT_OK) { backupResult(requestCode, data?.data); return }
-        if (requestCode != 7 || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
-        try {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (e: Exception) { }
-        var name = uri.lastPathSegment ?: ""
-        try {
-            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                if (it.moveToFirst()) name = it.getString(0) ?: name
-            }
-        } catch (e: Exception) { }
-        Prefs.setBeepCustom(this, uri.toString(), name)
-        Prefs.setBeepSound(this, 20)
-        soundButton?.text = getString(R.string.beep_sound_button, soundName(20))
-        Thread { Beeper.play(applicationContext, 20) }.start()
+        if (requestCode == 7 && resultCode == RESULT_OK) choices.onSoundPicked(data)
     }
 
-    private fun languageName(code: String): String = if (code == "en") "English" else "فارسی"
 
-    private fun askLanguage() {
-        val codes = arrayOf("fa", "en")
-        val current = codes.indexOf(Prefs.language(this)).coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle(R.string.language_title)
-            .setSingleChoiceItems(arrayOf("فارسی", "English"), current) { dialog, which ->
-                dialog.dismiss()
-                if (codes[which] != Prefs.language(this)) {
-                    Prefs.setLanguage(this, codes[which])
-                    recreate()
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    /** Five beep times, each with an on switch, a time button and seven weekday chips (Saturday first). */
-    private fun buildBeepSlots() {
-        val box = findViewById<LinearLayout>(R.id.beep_container)
-        box.removeAllViews()
-        val dayNames = resources.getStringArray(R.array.day_short)
-        // Calendar-style bit (0 = Sunday ... 6 = Saturday) for the chips in the order Saturday .. Friday
-        val bits = intArrayOf(6, 0, 1, 2, 3, 4, 5)
-        for (slot in 0 until Beeper.SLOTS) {
-            val top = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            val on = CheckBox(this).apply {
-                text = getString(R.string.beep_slot, slot + 1)
-                isChecked = Prefs.beepOn(this@MainActivity, slot)
-            }
-            val time = Button(this)
-            fun showTime() {
-                time.text = "%02d:%02d".format(java.util.Locale.US, Prefs.beepHour(this, slot), Prefs.beepMinute(this, slot))
-            }
-            showTime()
-            on.setOnCheckedChangeListener { _, checked ->
-                Prefs.setBeepOn(this, slot, checked)
-                Beeper.schedule(this)
-            }
-            time.setOnClickListener {
-                TimePickerDialog(this, { _, h, m ->
-                    Prefs.setBeepTime(this, slot, h, m)
-                    showTime()
-                    Beeper.schedule(this)
-                }, Prefs.beepHour(this, slot), Prefs.beepMinute(this, slot), true).show()
-            }
-            top.addView(on, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            top.addView(time)
-            box.addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-
-            val days = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (i in 0 until 7) {
-                val bit = 1 shl bits[i]
-                val chip = TextView(this).apply {
-                    text = dayNames[i]
-                    gravity = Gravity.CENTER
-                    textSize = 13f
-                    setPadding(0, dp(8), 0, dp(8))
-                }
-                fun paint() {
-                    val selected = Prefs.beepDays(this@MainActivity, slot) and bit != 0
-                    chip.background = GradientDrawable().apply {
-                        cornerRadius = dp(10).toFloat()
-                        setColor(if (selected) Color.parseColor("#3D6FE0") else Color.parseColor("#33888888"))
-                    }
-                    chip.setTextColor(if (selected) Color.WHITE else Color.GRAY)
-                }
-                paint()
-                chip.setOnClickListener {
-                    Prefs.setBeepDays(this, slot, Prefs.beepDays(this, slot) xor bit)
-                    paint()
-                    Beeper.schedule(this)
-                }
-                days.addView(chip, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = dp(2); marginEnd = dp(2)
-                })
-            }
-            box.addView(days, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
-        }
-    }
-
-    private fun layoutName(index: Int): String = resources.getStringArray(R.array.layout_names)[index]
-
-    /** The five widget layouts: the original and the four coloured ones. The widget changes at once. */
-    private fun askLayout(button: Button) {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.layout_title)
-            .setSingleChoiceItems(resources.getStringArray(R.array.layout_names), Prefs.layout(this)) { dialog, which ->
-                Prefs.setLayout(this, which)
-                button.text = getString(R.string.layout_button, layoutName(which))
-                IpWidget.redrawFromCache(applicationContext)
-                dialog.dismiss()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun themeName(index: Int): String = resources.getStringArray(R.array.theme_names)[index]
-
-    private fun iconStyleName(index: Int): String = resources.getStringArray(R.array.icon_style_names)[index]
-
-    /** How the icon next to the clock looks (the country code and the speed). */
-    private fun askIconStyle(button: Button) {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.icon_style_title)
-            .setSingleChoiceItems(resources.getStringArray(R.array.icon_style_names), Prefs.iconStyle(this)) { dialog, which ->
-                Prefs.setIconStyle(this, which)
-                button.text = getString(R.string.icon_style_button, iconStyleName(which))
-                SpeedService.sync(this)
-                dialog.dismiss()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun hijriShiftName(shift: Int): String = resources.getStringArray(R.array.hijri_shift_names)[shift + 2]
 
     /** The lunar date can be moved a day or two to match the official Iranian announcement. */
-    private fun askHijriShift(button: Button) {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.hijri_shift_title)
-            .setSingleChoiceItems(resources.getStringArray(R.array.hijri_shift_names), Prefs.hijriShift(this) + 2) { dialog, which ->
-                val shift = which - 2
-                Prefs.setHijriShift(this, shift)
-                PersianDate.hijriShift = shift
-                button.text = getString(R.string.hijri_shift_button, hijriShiftName(shift))
-                IpWidget.redrawFromCache(applicationContext)
-                dialog.dismiss()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
 
-    /** A list of looks for the widget background; the widget changes at once. */
-    private fun askTheme(button: Button) {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.theme_title)
-            .setSingleChoiceItems(resources.getStringArray(R.array.theme_names), Prefs.theme(this)) { dialog, which ->
-                Prefs.setTheme(this, which)
-                button.text = getString(R.string.theme_button, themeName(which))
-                IpWidget.redrawFromCache(applicationContext)
-                dialog.dismiss()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
 
     private fun isUnrestricted(): Boolean =
         getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) ?: true
@@ -587,6 +413,7 @@ class MainActivity : Activity() {
         }
     }
 
+
     private var backToData: () -> Boolean = { false }
 
     @Deprecated("Deprecated in Java")
@@ -599,7 +426,9 @@ class MainActivity : Activity() {
         val what = from?.getStringExtra("open") ?: return
         from.removeExtra("open")
         when (what) {
-            "rate" -> showTab("rate")
+            "rate" -> showTab(4)
+            "weather" -> showTab(2)
+            "calendar" -> showTab(1)
         }
     }
 
@@ -612,12 +441,18 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         handleOpen(intent)
-        quietUpdateCheck()
+        updateChecker.quietUpdateCheck()
         ChargeLog.observe(applicationContext, null, late = true)
-        // a new day: the calendar tab opens on the new month and day
-        if (java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR) != calendarDay) buildCalendar()
         showExtras()
         updateExtras()
+        // coming back to the app (e.g. after turning the VPN off in another app) must not
+        // keep the old flag: show the current cached/offline state and look the IP up again
+        // if the network changed while we were away (VPN server switch included),
+        // the saved flag belongs to the old connection: drop it before showing anything
+        val netChanged = NetWatch.networkChanged(this)
+        if (netChanged) IpLookup.invalidate(this)
+        show(IpLookup.cachedDisplay(this))
+        if (netChanged || System.currentTimeMillis() - lastRefreshStarted > 20_000L) refresh()
         showClockMode()
         loadChart()
         loadTopApps()
@@ -635,7 +470,6 @@ class MainActivity : Activity() {
     private val chargeTick = object : Runnable {
         override fun run() {
             showCharge()
-            showAges()
             chargeHandler.postDelayed(this, 2000L)
         }
     }
@@ -690,8 +524,14 @@ class MainActivity : Activity() {
         val rain = findViewById<CheckBox>(R.id.check_rain_alert)
         charge.isChecked = Prefs.chargeAlert(this)
         rain.isChecked = Prefs.rainAlert(this)
-        charge.setOnCheckedChangeListener { _, on -> Prefs.setChargeAlert(this, on) }
-        rain.setOnCheckedChangeListener { _, on -> Prefs.setRainAlert(this, on) }
+        charge.setOnCheckedChangeListener { _, on ->
+            Prefs.setChargeAlert(this, on)
+            if (on) askNotificationPermission()
+        }
+        rain.setOnCheckedChangeListener { _, on ->
+            Prefs.setRainAlert(this, on)
+            if (on) askNotificationPermission()
+        }
         val volume = findViewById<android.widget.SeekBar>(R.id.azan_volume)
         volume.progress = Prefs.azanVolume(this)
         volume.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
@@ -861,7 +701,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 6) {
-            if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) useGps()
+            if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) cityPicker.useGps()
             else Toast.makeText(this, R.string.gps_denied, Toast.LENGTH_LONG).show()
             return
         }
@@ -946,6 +786,7 @@ class MainActivity : Activity() {
                 setTextColor(if (change > 0) 0xFFE5484D.toInt() else 0xFF27AE60.toInt())
             }
         }
+        findViewById<TextView>(R.id.rate_age).text = ageText(Rate.cachedAt(this))
         val now = java.util.Calendar.getInstance()
         dateNow.text = PersianDate.full(now).substringBefore("\n")
         findViewById<TextView>(R.id.greg_now).text = PersianDate.gregorian(now)
@@ -977,12 +818,8 @@ class MainActivity : Activity() {
         // the weather tile: big temperature, smaller high / low, air quality and the city
         val weather = Weather.cached(this)
         val tile = findViewById<View>(R.id.tile_weather)
-        val weatherBody = findViewById<View>(R.id.weather_body)
-        val weatherEmpty = findViewById<TextView>(R.id.weather_empty)
-        tile.visibility = if (Prefs.showWeather(this)) View.VISIBLE else View.GONE
         if (Prefs.hasCity(this) && weather != null) {
-            weatherBody.visibility = View.VISIBLE
-            weatherEmpty.visibility = View.GONE
+            tile.visibility = View.VISIBLE
             val night = now.get(java.util.Calendar.HOUR_OF_DAY).let { it < 6 || it >= 18 }
             findViewById<TextView>(R.id.sun_now).text = if (night && weather.code == 0) "\uD83C\uDF19" else Weather.symbol(weather.code)
             weatherNow.text = Math.round(weather.temp).toString() + "\u00B0"
@@ -999,15 +836,12 @@ class MainActivity : Activity() {
                 }
             }
             findViewById<TextView>(R.id.city_now).text = "\u2068" + Prefs.cityLabel(this) + "\u2069"
+            findViewById<TextView>(R.id.weather_age).text = ageText(Weather.cachedAt(this))
         } else {
-            // no city yet (nothing is asked at the start): the card says so and a tap chooses the city
-            weatherBody.visibility = View.GONE
-            weatherEmpty.visibility = View.VISIBLE
-            weatherEmpty.text = getString(if (Prefs.hasCity(this)) R.string.weather_loading else R.string.weather_choose_city)
+            tile.visibility = View.GONE
         }
 
         updateAge()
-        showAges()
         cityName.text = if (Prefs.hasCity(this)) Prefs.cityName(this) else getString(R.string.no_city)
 
         val hasAccess = Usage.hasAccess(this)
@@ -1020,81 +854,6 @@ class MainActivity : Activity() {
             else -> ""
         }
         usageNow.visibility = if (usageNow.text.isEmpty()) View.GONE else View.VISIBLE
-    }
-
-    private fun ageText(millis: Long): String {
-        val minutes = ((System.currentTimeMillis() - millis) / 60000L).toInt().coerceAtLeast(0)
-        return when {
-            minutes < 1 -> getString(R.string.now_word)
-            minutes < 60 -> getString(R.string.min_ago, minutes)
-            else -> getString(R.string.hours_ago, minutes / 60)
-        }
-    }
-
-    /** "Updated: 14:30 (5 min ago)" under the weather and under the dollar rate. */
-    private fun showAges() {
-        fun put(id: Int, at: Long, visible: Boolean) {
-            findViewById<TextView>(id).apply {
-                if (at <= 0L || !visible) {
-                    visibility = View.GONE
-                } else {
-                    visibility = View.VISIBLE
-                    val clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(at))
-                    text = getString(R.string.last_update, "\u200E" + clock + "\u200E (" + ageText(at) + ")")
-                }
-            }
-        }
-        put(R.id.weather_age, Weather.updatedAt(this), Prefs.hasCity(this) && Weather.cached(this) != null)
-        put(R.id.rate_age, Rate.updatedAt(this), Rate.cached(this) != null)
-    }
-
-    private var calendarDay = -1
-
-    /** Opens one of the tabs ("home", "weather", "rate", "calendar", "tools"); set in onCreate. */
-    private var showTab: (String) -> Unit = {}
-
-    private fun cardTitle(text: String): TextView = TextView(this).apply {
-        this.text = text
-        textSize = 15f
-        typeface = android.graphics.Typeface.DEFAULT_BOLD
-        gravity = Gravity.END
-        setPadding(0, 0, 0, dp(8))
-    }
-
-    /** The weather tab: the next hours (from the current hour) and the next 7 days. */
-    private fun loadWeatherTab() {
-        val box = findViewById<LinearLayout>(R.id.weather_details)
-        box.removeAllViews()
-        if (!Prefs.hasCity(this)) {
-            box.addView(TextView(this).apply { text = getString(R.string.weather_choose_city); textSize = 14f; gravity = Gravity.CENTER })
-            box.addView(Button(this).apply { setText(R.string.choose_city); setOnClickListener { askCity() } })
-            return
-        }
-        box.addView(cardTitle(getString(R.string.forecast_title) + " \u00B7 " + Prefs.cityName(this)))
-        DetailDialogs.loadForecast(this, box) { !isFinishing }
-    }
-
-    /** The rate tab: the dollar chart and the prices of the currencies and gold. */
-    private fun loadRateTab() {
-        val chartBox = findViewById<LinearLayout>(R.id.rate_chart_box)
-        val pricesBox = findViewById<LinearLayout>(R.id.rate_prices_box)
-        chartBox.removeAllViews()
-        pricesBox.removeAllViews()
-        chartBox.addView(cardTitle(getString(R.string.rate_dialog_title)))
-        DetailDialogs.loadRateChart(this, chartBox) { !isFinishing }
-        pricesBox.addView(cardTitle(getString(R.string.prices_title)))
-        // the list clears its own container when it redraws, so it gets one of its own under the title
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        pricesBox.addView(list)
-        DetailDialogs.loadPrices(this, list) { !isFinishing }
-    }
-
-    /** The calendar tab: the month grid is built into its card (again when the day changes). */
-    private fun buildCalendar() {
-        val box = findViewById<LinearLayout>(R.id.calendar_box)
-        box.removeAllViews()
-        box.addView(CalendarDialog.build(this))
-        calendarDay = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR)
     }
 
     /** Looks up the weather / volume in the background, then redraws this screen and the widget. */
@@ -1114,6 +873,7 @@ class MainActivity : Activity() {
     }
 
     private var lastUpdated = 0L
+    private var lastRefreshStarted = 0L
 
     /** "Updated: just now" / "5 min ago" at the top of the first page. */
     private fun updateAge() {
@@ -1123,15 +883,22 @@ class MainActivity : Activity() {
         view.text = getString(R.string.last_update, if (minutes < 1) getString(R.string.now_word) else getString(R.string.min_ago, minutes))
     }
 
+    private val refreshGeneration = java.util.concurrent.atomic.AtomicInteger(0)
+
     private fun refresh() {
         val app = applicationContext
+        lastRefreshStarted = System.currentTimeMillis()
         refreshButton.isEnabled = false
+        // only the newest lookup may save and draw: an older one may have asked
+        // through the previous connection (for example before a VPN server switch)
+        val mine = refreshGeneration.incrementAndGet()
         Thread {
             val info = if (NetWatch.isOnline(app)) IpLookup.fetch() else null
+            if (mine != refreshGeneration.get()) return@Thread
             if (info != null) IpLookup.save(app, info) else IpLookup.markFailed(app)
             val display = if (info != null) IpLookup.describe(app, info) else IpLookup.offline(app)
             runOnUiThread {
-                if (!isFinishing) {
+                if (!isFinishing && mine == refreshGeneration.get()) {
                     show(display)
                     refreshButton.isEnabled = true
                     lastUpdated = System.currentTimeMillis()
@@ -1143,158 +910,202 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    // ---------------------------------------------------------------- the city
-    // ---------------------------------------------------------------- the city (chosen by the person, never asked at the start)
-    private fun askCity() {
-        val input = EditText(this)
-        input.hint = getString(R.string.city_hint)
-        input.setSingleLine()
-        AlertDialog.Builder(this)
-            .setTitle(R.string.choose_city)
-            .setView(input)
-            .setPositiveButton(R.string.search) { _, _ -> searchCity(input.text.toString()) }
-            .setNeutralButton(R.string.use_gps) { _, _ -> useGps() }
-            .show()
+    /** Android 15 (targetSdk 35) draws edge to edge: pad the root by the system bars. */
+    private fun applyWindowInsets() {
+        val root = findViewById<View>(R.id.root)
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
     }
 
-    /** The city from the phone's own position (GPS or network); asks for the location permission first. */
-    @Suppress("DEPRECATION")
-    private fun useGps() {
-        if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION), 6)
-            return
+    /** The notification permission, asked when a feature that needs it is switched on. */
+    private fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 5)
         }
-        val manager = getSystemService(LocationManager::class.java)
-        val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER).filter {
-            try { manager.isProviderEnabled(it) } catch (e: Exception) { false }
-        }
-        if (providers.isEmpty()) {
-            Toast.makeText(this, R.string.gps_off, Toast.LENGTH_LONG).show()
-            return
-        }
-        Toast.makeText(this, R.string.gps_waiting, Toast.LENGTH_LONG).show()
-        val handler = Handler(Looper.getMainLooper())
-        var done = false
-        lateinit var listener: LocationListener
-        fun finish(location: Location?) {
-            if (done) return
-            done = true
-            handler.removeCallbacksAndMessages(null)
-            try { manager.removeUpdates(listener) } catch (e: Exception) { }
-            if (location == null) Toast.makeText(this, R.string.gps_failed, Toast.LENGTH_LONG).show()
-            else gotLocation(location)
-        }
-        listener = object : LocationListener {
-            override fun onLocationChanged(location: Location) = finish(location)
-            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-            override fun onProviderEnabled(provider: String) {}
-            override fun onProviderDisabled(provider: String) {}
-        }
-        try {
-            for (p in providers) manager.requestSingleUpdate(p, listener, Looper.getMainLooper())
-        } catch (e: Exception) {
-            finish(null)
-            return
-        }
-        // after 25 seconds, take the last position the phone knew
-        handler.postDelayed({
-            val last = try {
-                providers.mapNotNull { manager.getLastKnownLocation(it) }.maxByOrNull { it.time }
-            } catch (e: Exception) { null }
-            finish(last)
-        }, 25000L)
     }
 
-    /** Looks for the city's name (needs the phone's map service); without it the city is just called "my location". */
-    private fun gotLocation(location: Location) {
-        Thread {
-            var name = ""
-            try {
-                if (Geocoder.isPresent()) {
-                    val found = Geocoder(this, java.util.Locale("fa")).getFromLocation(location.latitude, location.longitude, 1)
-                    val a = found?.firstOrNull()
-                    name = a?.locality ?: a?.subAdminArea ?: a?.adminArea ?: ""
-                }
-            } catch (e: Exception) {
-                // no map service: use the fixed name
+    /**
+     * The five fixed bottom tabs: home, calendar, weather, stats, rates.
+     * Each tab is a page inside the main screen; stats (usage chart, battery,
+     * top apps) lives only in its tab, not on the home page any more.
+     */
+    private fun setupTabs() {
+        val root = findViewById<LinearLayout>(R.id.root)
+        val dataPage = findViewById<View>(R.id.data_page)
+        val settingsPage = findViewById<View>(R.id.settings_page)
+        val bar = findViewById<LinearLayout>(R.id.bottom_tiles)
+
+        fun tabPage(): Pair<android.widget.ScrollView, LinearLayout> {
+            val column = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(16), dp(16), dp(16))
             }
-            if (name.isEmpty()) {
-                try {
-                    val url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=fa&lat=" +
-                        location.latitude + "&lon=" + location.longitude
-                    val body = IpLookup.httpGet(url, 20000)
-                    if (body != null) {
-                        val a = org.json.JSONObject(body).optJSONObject("address")
-                        if (a != null) {
-                            for (key in arrayOf("city", "town", "village", "county", "state")) {
-                                val v = a.optString(key, "")
-                                if (v.isNotEmpty()) { name = v; break }
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    // offline: the fixed name below
+            val page = android.widget.ScrollView(this).apply {
+                visibility = View.GONE
+                addView(column)
+            }
+            root.addView(page, root.indexOfChild(settingsPage), LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f,
+            ))
+            return page to column
+        }
+
+        val (calendarPage, calendarColumn) = tabPage()
+        calendarColumn.addView(CalendarDialog.buildView(this))
+        val (weatherPage, weatherCol) = tabPage()
+        weatherColumn = weatherCol
+        val (statsPage, statsColumn) = tabPage()
+        // move the battery, usage-chart and top-apps cards off the home page into the stats tab
+        for (id in intArrayOf(R.id.card_battery, R.id.card_usage, R.id.card_top_apps)) {
+            val card = findViewById<View>(id)
+            val parent = card.parent as? android.view.ViewGroup
+            parent?.removeView(card)
+            // drop the small spacer that sat between the battery and rate cards on the home page
+            if (id == R.id.card_battery && parent != null) {
+                for (i in parent.childCount - 1 downTo 0) {
+                    if (parent.getChildAt(i) is android.widget.FrameLayout) parent.removeViewAt(i)
                 }
             }
-            if (name.isEmpty()) {
-                // a second map service
-                try {
-                    val url = "https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=fa&latitude=" +
-                        location.latitude + "&longitude=" + location.longitude
-                    val body = IpLookup.httpGet(url, 20000)
-                    if (body != null) {
-                        val o = org.json.JSONObject(body)
-                        for (key in arrayOf("city", "locality", "principalSubdivision")) {
-                            val v = o.optString(key, "")
-                            if (v.isNotEmpty()) { name = v; break }
-                        }
-                    }
-                } catch (e: Exception) {
-                    // offline
+            card.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { if (statsColumn.childCount > 0) topMargin = dp(12) }
+            statsColumn.addView(card)
+        }
+        val (ratePage, rateCol) = tabPage()
+        rateColumn = rateCol
+
+        tabPages.clear()
+        tabPages.addAll(listOf(dataPage, calendarPage, weatherPage, statsPage, ratePage))
+
+        // the tab bar itself: five equal buttons, one line each, above the system bars
+        // (the root already pads for the navigation bar, so the bar is never under it)
+        bar.removeAllViews()
+        bar.setPadding(dp(8), dp(6), dp(8), dp(8))
+        val tabs = listOf(
+            "\uD83C\uDFE0" to R.string.tab_home,
+            "\uD83D\uDCC5" to R.string.tile_calendar,
+            "\uD83C\uDF24\uFE0F" to R.string.tile_weather,
+            "\uD83D\uDCCA" to R.string.tile_stats,
+            "\uD83D\uDCB1" to R.string.tab_rate,
+        )
+        tabButtons.clear()
+        for ((index, tab) in tabs.withIndex()) {
+            val button = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                setPadding(dp(2), dp(8), dp(2), dp(6))
+                setBackgroundResource(R.drawable.tab_bg)
+                contentDescription = getString(tab.second)
+                setOnClickListener { showTab(index) }
+            }
+            button.addView(TextView(this).apply {
+                text = tab.first
+                textSize = 22f
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+            })
+            button.addView(TextView(this).apply {
+                text = getString(tab.second)
+                textSize = 13f
+                maxLines = 1
+                gravity = Gravity.CENTER
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(0, dp(4), 0, 0)
+            })
+            val params = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            if (index > 0) params.marginStart = dp(8)
+            bar.addView(button, params)
+            tabButtons.add(button)
+        }
+        showTab(0, reload = false)
+    }
+
+    /** Shows one bottom tab and marks its button; settings is closed on the way. */
+    private fun showTab(index: Int, reload: Boolean = true) {
+        if (tabPages.isEmpty()) return
+        currentTab = index
+        findViewById<View>(R.id.settings_page).visibility = View.GONE
+        findViewById<View>(R.id.bottom_tiles).visibility = View.VISIBLE
+        findViewById<View>(R.id.update_box).visibility = View.VISIBLE
+        findViewById<TextView>(R.id.menu_button).text = "\u2630"
+        findViewById<View>(R.id.page_subtitle).visibility = View.GONE
+        val title = findViewById<TextView>(R.id.page_title)
+        title.gravity = Gravity.START
+        title.text = getString(
+            when (index) {
+                1 -> R.string.tile_calendar
+                2 -> R.string.tile_weather
+                3 -> R.string.tile_stats
+                4 -> R.string.rate_tab_title
+                else -> R.string.app_name
+            },
+        )
+        // the occasion bar belongs to the home page
+        val occasion = findViewById<View>(R.id.occasion_bar)
+        if (index != 0) occasion.visibility = View.GONE else showExtras()
+        for ((i, page) in tabPages.withIndex()) {
+            page.visibility = if (i == index) View.VISIBLE else View.GONE
+        }
+        val accent = 0xFF3D6FE0.toInt()
+        for ((i, button) in tabButtons.withIndex()) {
+            val label = button.getChildAt(1) as TextView
+            if (i == index) {
+                label.setTextColor(accent)
+                button.setBackgroundResource(R.drawable.tab_active_bg)
+                button.alpha = 1f
+            } else {
+                label.setTextColor(title.currentTextColor)
+                button.setBackgroundResource(R.drawable.tab_bg)
+                button.alpha = 0.7f
+            }
+        }
+        if (!reload) return
+        when (index) {
+            2 -> weatherColumn?.let { DetailDialogs.loadWeatherTab(this, it) { ageText(Weather.cachedAt(this)) } }
+            3 -> { loadChart(); loadTopApps(); showCharge() }
+            4 -> rateColumn?.let { DetailDialogs.loadPricesTab(this, it) { ageText(Rate.cachedAt(this)) } }
+        }
+    }
+
+
+    /** How often the notification redraws: 1, 2 or 5 seconds (battery). */
+    private fun setupNoticeInterval() {
+        val button = findViewById<Button>(R.id.notice_interval)
+        fun paint() {
+            button.text = getString(R.string.notice_interval_button, Prefs.noticeIntervalSec(this))
+        }
+        paint()
+        button.setOnClickListener {
+            val options = intArrayOf(1, 2, 5)
+            val labels = options.map { getString(R.string.notice_interval_button, it) }.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle(R.string.notice_interval_title)
+                .setSingleChoiceItems(labels, options.indexOf(Prefs.noticeIntervalSec(this)).coerceAtLeast(0)) { dialog, which ->
+                    dialog.dismiss()
+                    Prefs.setNoticeIntervalSec(this, options[which])
+                    paint()
+                    SpeedService.sync(this)
                 }
-            }
-            // no internet service answered: the closest known city, from the list inside the app
-            if (name.isEmpty()) name = NearCity.name(location.latitude, location.longitude)
-            if (name.isEmpty()) name = getString(R.string.my_location)
-            runOnUiThread {
-                if (!isFinishing) chooseCity(City(name, "", "", location.latitude, location.longitude))
-            }
-        }.start()
+                .show()
+        }
     }
 
-    private fun searchCity(query: String) {
-        Toast.makeText(this, R.string.searching, Toast.LENGTH_SHORT).show()
-        Thread {
-            val results = Weather.search(query)
-            runOnUiThread {
-                if (isFinishing) return@runOnUiThread
-                when {
-                    results == null -> Toast.makeText(this, R.string.search_failed, Toast.LENGTH_LONG).show()
-                    results.isEmpty() -> Toast.makeText(this, R.string.no_city_found, Toast.LENGTH_LONG).show()
-                    else -> showCityList(results)
-                }
-            }
-        }.start()
-    }
-
-    private fun showCityList(cities: List<City>) {
-        val labels = cities.map { c ->
-            listOf(c.name, c.region, c.country).filter { it.isNotEmpty() }.joinToString(" - ")
-        }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle(R.string.pick_city)
-            .setItems(labels) { _, index -> chooseCity(cities[index]) }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun chooseCity(city: City) {
-        Prefs.setCity(this, city.name, city.lat, city.lon)
-        Prefs.setShowWeather(this, true)
-        checkWeather.isChecked = true
-        showExtras()
-        updateExtras(0L)
-        if (findViewById<View>(R.id.weather_page).visibility == View.VISIBLE) loadWeatherTab()
+    /** "just now" / "10 min ago" / "2 h ago" for a saved reading, or "" when there is none. */
+    private fun ageText(atMs: Long): String {
+        if (atMs <= 0L) return ""
+        val minutes = ((System.currentTimeMillis() - atMs) / 60000L).toInt()
+        return when {
+            minutes < 1 -> getString(R.string.now_word)
+            minutes < 60 -> getString(R.string.min_ago, minutes)
+            else -> getString(R.string.hour_ago, minutes / 60)
+        }
     }
 
     private fun copyIp() {
@@ -1311,7 +1122,7 @@ class MainActivity : Activity() {
             0xFFE0508F.toInt(), 0xFF1BA3B8.toInt(), 0xFFC99A00.toInt(), 0xFFE05A3A.toInt(),
         )
         val cards = ArrayList<View>()
-        for (pageId in intArrayOf(R.id.home_page, R.id.calendar_page, R.id.tools_page, R.id.settings_page)) {
+        for (pageId in intArrayOf(R.id.data_page, R.id.settings_page)) {
             val column = (findViewById<android.view.ViewGroup>(pageId)).getChildAt(0) as? android.view.ViewGroup ?: continue
             for (i in 0 until column.childCount) cards.add(column.getChildAt(i))
         }
@@ -1329,161 +1140,6 @@ class MainActivity : Activity() {
         }
     }
 
-    // ---------------------------------------------------------------- update check
-    /** Asks GitHub for the latest release and says whether a newer version exists; the download page opens on request. */
-    /** The newer version found by the last check (and the version of this app), if there is one. */
-    private var pendingUpdate: Pair<Latest, String>? = null
-    private var updateButtonColors: android.content.res.ColorStateList? = null
-    private var updateButtonTint: android.content.res.ColorStateList? = null
-    private var updateButtonRemembered = false
-
-    /** The line under the update button in the settings. [accent]: a new version (orange), else grey. */
-    private fun setUpdateNote(text: String, accent: Boolean) {
-        findViewById<TextView>(R.id.update_note).apply {
-            this.text = text
-            visibility = View.VISIBLE
-            setTextColor(if (accent) 0xFFF08A1C.toInt() else 0xFF8A8A8A.toInt())
-            typeface = if (accent) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
-        }
-    }
-
-    /** The update button in the settings turns orange while a new version waits. */
-    private fun markUpdateButton(on: Boolean) {
-        val button = findViewById<Button>(R.id.check_update)
-        if (!updateButtonRemembered) {   // the look the theme gave the button: without its tint it would be plain white
-            updateButtonColors = button.textColors
-            updateButtonTint = button.backgroundTintList
-            updateButtonRemembered = true
-        }
-        if (on) {
-            button.text = getString(R.string.update_button_new)
-            button.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFF08A1C.toInt())
-            button.setTextColor(0xFFFFFFFF.toInt())
-        } else {
-            button.text = getString(R.string.update_check)
-            button.backgroundTintList = updateButtonTint
-            updateButtonColors?.let { button.setTextColor(it) }
-        }
-    }
-
-    private fun checkUpdate() {
-        val known = pendingUpdate
-        if (known != null) {   // the check already found it: show the changes and the buttons at once
-            showUpdateDialog(known.first, known.second)
-            return
-        }
-        Toast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show()
-        lookForUpdate(manual = true)
-    }
-
-    private class Latest(val tag: String, val page: String, val apkUrl: String, val notes: String)
-
-    private fun mineVersion(): String =
-        try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
-
-    /**
-     * Asks GitHub for the latest release. [manual]: the button was tapped, so every answer is shown;
-     * otherwise (the quiet check when the app opens) only a new version shows a banner, nothing else.
-     */
-    private fun lookForUpdate(manual: Boolean) {
-        if (pendingUpdate == null) setUpdateNote(getString(R.string.update_note_checking), false)
-        Thread {
-            var latest: Latest? = null
-            try {
-                val body = IpLookup.httpGet("https://api.github.com/repos/coxvpn/Mostafa-MultiWidget/releases/latest", 400000)
-                if (body != null) {
-                    val o = org.json.JSONObject(body)
-                    var apk = ""
-                    val assets = o.optJSONArray("assets")
-                    if (assets != null) {
-                        for (i in 0 until assets.length()) {
-                            val a = assets.getJSONObject(i)
-                            if (a.optString("name", "").endsWith(".apk")) { apk = a.optString("browser_download_url", ""); break }
-                        }
-                    }
-                    latest = Latest(o.optString("tag_name", ""), o.optString("html_url", ""), apk, plainNotes(o.optString("body", "")))
-                }
-            } catch (e: Exception) {
-                // no answer
-            }
-            runOnUiThread {
-                if (isFinishing) return@runOnUiThread
-                val mine = mineVersion()
-                val found = latest
-                if (found == null || found.tag.isEmpty()) {
-                    if (manual) Toast.makeText(this, R.string.update_failed, Toast.LENGTH_LONG).show()
-                    if (pendingUpdate == null) setUpdateNote(getString(R.string.update_note_failed), false)
-                } else if (versionNewer(found.tag, mine)) {
-                    pendingUpdate = Pair(found, mine)
-                    showUpdateDot(true)
-                    markUpdateButton(true)
-                    setUpdateNote(getString(R.string.update_note_new, found.tag.trimStart('v', 'V'), mine), true)
-                    if (manual) showUpdateDialog(found, mine)
-                } else {
-                    pendingUpdate = null
-                    showUpdateDot(false)
-                    markUpdateButton(false)
-                    setUpdateNote(getString(R.string.update_note_ok, mine), false)
-                    if (manual) Toast.makeText(this, getString(R.string.update_none, mine), Toast.LENGTH_LONG).show()
-                }
-            }
-        }.start()
-    }
-
-    /** The release text from GitHub (Markdown) as plain lines: no #, **, or `; "- " becomes a bullet; no title line. */
-    private fun plainNotes(markdown: String): String {
-        val out = ArrayList<String>()
-        for (raw in markdown.replace("\r", "").lines()) {
-            var line = raw.trim()
-            if (line.startsWith("## ")) continue
-            line = line.trimStart('#').trim().replace("**", "").replace("`", "")
-            if (line.startsWith("- ") || line.startsWith("* ")) line = "\u2022 " + line.substring(2)
-            out.add(line)
-        }
-        var text = out.joinToString("\n").replace(Regex("\n{3,}"), "\n\n").trim()
-        if (text.length > 3000) text = text.substring(0, 3000).trimEnd() + "\u2026"
-        return text
-    }
-
-    /** A red dot on the settings menu (the three lines) while a new version is out. */
-    private fun showUpdateDot(on: Boolean) {
-        findViewById<View>(R.id.menu_dot).visibility = if (on) View.VISIBLE else View.GONE
-    }
-
-    private fun showUpdateDialog(latest: Latest, mine: String) {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.update_title)
-            .setMessage(getString(R.string.update_found, latest.tag.trimStart('v', 'V'), mine) +
-                (if (latest.notes.isNotEmpty()) "\n\n" + getString(R.string.update_changes) + "\n" + latest.notes else ""))
-            .setPositiveButton(if (latest.apkUrl.isNotEmpty()) R.string.update_install else R.string.update_open) { _, _ ->
-                if (latest.apkUrl.isNotEmpty()) downloadAndInstall(latest.apkUrl) else openPage(latest.page)
-            }
-            .setNeutralButton(R.string.update_open) { _, _ -> openPage(latest.page) }
-            .setNegativeButton(R.string.update_later, null)
-            .show()
-    }
-
-    /** The quiet check every time the app is opened (not twice within two minutes). */
-    private fun quietUpdateCheck() {
-        val prefs = getSharedPreferences("update_check", MODE_PRIVATE)
-        val now = System.currentTimeMillis()
-        if (now - prefs.getLong("last", 0L) < 2 * 60_000L) return
-        prefs.edit().putLong("last", now).apply()
-        lookForUpdate(manual = false)
-    }
-
-    /** True when version [a] (like "v1.19.0") is higher than [b] (like "1.18.18"). */
-    private fun versionNewer(a: String, b: String): Boolean {
-        val x = a.trimStart('v', 'V').split('.').map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
-        val y = b.trimStart('v', 'V').split('.').map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
-        for (i in 0 until maxOf(x.size, y.size)) {
-            val p = x.getOrElse(i) { 0 }
-            val q = y.getOrElse(i) { 0 }
-            if (p != q) return p > q
-        }
-        return false
-    }
-
     /** The first page shows the clock instead of the flag and IP when the clock is chosen. */
     private fun showClockMode() {
         val clock = Prefs.showClock(this)
@@ -1491,44 +1147,6 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.clock_main).visibility = View.VISIBLE
     }
 
-    private fun openPage(page: String) {
-        val url = if (page.isNotEmpty()) page else SOURCE_URL + "/releases/latest"
-        try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } catch (e: Exception) { }
-    }
 
     /** Downloads the new app file (with a progress bar) and gives it to the installer. */
-    private fun downloadAndInstall(apkUrl: String) {
-        // the phone must allow this app to install apps: a switch on its own settings page
-        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(this, R.string.update_allow_install, Toast.LENGTH_LONG).show()
-            try {
-                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:$packageName")))
-            } catch (e: Exception) { }
-            return
-        }
-        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; isIndeterminate = true }
-        val label = TextView(this).apply { text = getString(R.string.update_downloading, 0); setPadding(0, 0, 0, 16) }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 32, 48, 8)
-            addView(label); addView(bar)
-        }
-        val dialog = AlertDialog.Builder(this).setTitle(R.string.update_title).setView(box).setCancelable(false).show()
-        Thread {
-            val file = Updater.download(applicationContext, apkUrl) { percent ->
-                runOnUiThread {
-                    if (percent >= 0) {
-                        bar.isIndeterminate = false
-                        bar.progress = percent
-                        label.text = getString(R.string.update_downloading, percent)
-                    }
-                }
-            }
-            val started = file != null && Updater.install(applicationContext, file)
-            runOnUiThread {
-                try { dialog.dismiss() } catch (e: Exception) { }
-                if (!started) Toast.makeText(this, R.string.update_download_failed, Toast.LENGTH_LONG).show()
-            }
-        }.start()
-    }
 }

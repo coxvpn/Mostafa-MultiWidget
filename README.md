@@ -31,8 +31,8 @@
 
 **راهنمای اولین اجرا**
 1. فایل نصب را نصب کنید (اگر گوشی پرسید، اجازه‌ی «نصب از این منبع» را بدهید).
-2. برنامه را باز کنید. هیچ مجوزی به‌صورت خودکار خواسته نمی‌شود و اعلان خاموش است؛ هر چه خواستید خودتان روشن کنید: اعلان و شهر (GPS) و دسترسی آمار مصرف و بدون‌محدودیت باتری از ☰ تنظیمات، و ویجت از تب «ابزارها».
-3. برنامه پنج تب پایین دارد: **خانه** (کارت‌های آب‌وهوا، تقویم، مصرف اینترنت و نرخ دلار؛ لمس هر کارت تب جزئیاتش را باز می‌کند)، **آب‌وهوا** (پیش‌بینی ساعتی از ساعت فعلی و ۷ روز آینده)، **نرخ ارز** (نمودار دلار و قیمت ارز و طلا)، **تقویم** (تقویم کامل ماه و مناسبت‌ها) و **ابزارها** (آی‌پی، باتری، پرمصرف‌ترین برنامه‌ها، افزودن ویجت). اگر نسخه‌ی تازه باشد، روی ☰ نقطه‌ی قرمز می‌افتد و دکمه‌ی به‌روزرسانی در تنظیمات است.
+2. برنامه را باز کنید و به پرسش‌ها پاسخ دهید: اجازه‌ی اعلان، دسترسی به آمار مصرف اینترنت، و موقعیت (برای پیدا کردن شهر با GPS).
+3. پرسش «افزودن ویجت به صفحه‌ی اصلی» را تأیید کنید. بعداً هم از پایین صفحه‌ی اول برنامه می‌توانید ویجت را اضافه کنید.
 
 **راهنمای منوی برنامه (☰)**
 - **چه چیزهایی نشان داده شود:** طرح و پس‌زمینه‌ی ویجت، دما، آلودگی هوا، اذان، تاریخ، دلار، مصرف اینترنت، و اینکه خط آی‌پی «آی‌پی» یا «ساعت» نشان دهد.
@@ -76,8 +76,8 @@ Requires Android 8 or newer.
 
 **First run**
 1. Install the file (if asked, allow "install from this source").
-2. Open the app. No permission is asked automatically and the notification is off; switch on what you want yourself: notification, city (GPS), usage access and no battery limits in ☰ Settings, and the widget in the Tools tab.
-3. The app has five tabs at the bottom: **Home** (weather, calendar, data-usage and dollar-rate tiles; a tap on a tile opens its details tab), **Weather** (hourly forecast from the current hour and the next 7 days), **Rates** (dollar chart, currency and gold prices), **Calendar** (the full month and occasions) and **Tools** (IP, battery, top data-using apps, add the widget). When a new version is out, a red dot appears on ☰ and the update button is in the settings.
+2. Open the app and answer the questions: notification permission, data-usage access and location (the city is found by GPS).
+3. Confirm "add the widget to the home screen". You can add it later from the bottom of the app's first page.
 
 **App menu (☰)**
 - **What to show:** widget layout and background, temperature, air quality, prayer, date, dollar, data usage, and whether the IP line shows the IP or the clock.
