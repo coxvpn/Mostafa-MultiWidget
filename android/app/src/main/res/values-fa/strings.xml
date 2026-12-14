@@ -57,7 +57,6 @@
     <string name="azan_asr">عصر</string>
     <string name="azan_isha">عشا</string>
     <string name="home_usage_title">مصرف امروز</string>
-    <string name="gold_line">گرم ۱۸: %1$s تومان</string>
     <string name="widget_row">➕ افزودن ویجت به صفحه‌ی اصلی</string>
     <string name="notice_azan">اذان %1$s %2$s (%3$s مانده)</string>
     <string name="show_aqi">نمایش شاخص آلودگی هوا (AQI)</string>
@@ -212,6 +211,10 @@
     <string name="section_tools">ابزارها</string>
     <string name="azan_test">آزمایش صدای اذان</string>
     <string name="azan_test_failed">صدا پخش نشد.</string>
+    <string name="azan_next_line">اذان بعدی: %1$s %2$s</string>
+    <string name="azan_next_none">صدای اذان خاموش است؛ برای شنیدن «الله اکبر» یکی از وعده‌ها را تیک بزن.</string>
+    <string name="azan_next_no_city">برای صدای اذان، اول یک شهر انتخاب کن.</string>
+    <string name="azan_exact_warning">⚠️ دسترسی «زنگ دقیق» خاموش است و صدای اذان ممکن است دیر یا اصلاً پخش نشود. برای روشن کردنش اینجا را بزن.</string>
     <string name="backup_save">ذخیره‌ی پشتیبان تنظیمات</string>
     <string name="backup_load">برگرداندن تنظیمات از پشتیبان</string>
     <string name="backup_saved">پشتیبان ذخیره شد.</string>
@@ -386,4 +389,6 @@
     <string name="widget_azan_name">فقط اذان</string>
     <string name="widget_azan_desc">فقط مانده تا اذان بعدی</string>
     <string name="widget_toman">تومان</string>
+    <string name="card_gold">گرم ۱۸ عیار</string>
+    <string name="toman">تومان</string>
 </resources>

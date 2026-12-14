@@ -100,6 +100,9 @@ object Beeper {
     const val ACTION_AZAN = "app.myipwidget.AZAN_SOUND"
     private val AZAN_KEYS = listOf("azan_fajr", "azan_dhuhr", "azan_maghrib")
 
+    /** True when at least one prayer-call sound is ticked. */
+    fun anyAzanSound(context: Context) = AZAN_KEYS.any { Prefs.azanSound(context, it) }
+
     /** One alarm for the next prayer call, only when a call sound is ticked. Call after any change. */
     fun scheduleAzan(context: Context) {
         val app = context.applicationContext
@@ -110,19 +113,52 @@ object Beeper {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             alarms.cancel(pending)
-            if (AZAN_KEYS.none { Prefs.azanSound(app, it) }) return
+            Prefs.setAzanAlarm(app, 0L, "")
+            if (!anyAzanSound(app)) return
             val azan = Prayer.next(app, System.currentTimeMillis() + 3000L) ?: return
+            val key = app.resources.getResourceEntryName(azan.nameRes)
             val withKey = PendingIntent.getBroadcast(
                 app, 12,
                 Intent(app, AzanReceiver::class.java).setAction(ACTION_AZAN)
-                    .putExtra("key", app.resources.getResourceEntryName(azan.nameRes)),
+                    .putExtra("key", key),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val exactOk = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
             if (exactOk) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, azan.time, withKey)
             else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, azan.time, withKey)
+            Prefs.setAzanAlarm(app, azan.time, key)
         } catch (e: Exception) {
             // no sound at the call
+        }
+    }
+
+    // Android drops alarms when the app is updated, but the saved record survives, so the
+    // first check in a fresh process re-arms the alarm once instead of trusting the record.
+    @Volatile private var azanVerifiedInProcess = false
+
+    /**
+     * Self-heal for the prayer-call alarm, piggybacking on a check that already runs:
+     * no timer, wakeup or network of its own. Re-arms only when the armed alarm is
+     * missing, in the past, or no longer the next call.
+     */
+    fun ensureAzanScheduled(context: Context) {
+        val app = context.applicationContext
+        if (!anyAzanSound(app)) {
+            if (Prefs.azanAlarmTime(app) != 0L) scheduleAzan(app)
+            return
+        }
+        if (!azanVerifiedInProcess) {
+            azanVerifiedInProcess = true
+            scheduleAzan(app)
+            return
+        }
+        val now = System.currentTimeMillis()
+        val armed = Prefs.azanAlarmTime(app)
+        val next = Prayer.next(app, now + 3000L)
+        if (next == null) {
+            if (armed != 0L) scheduleAzan(app)
+        } else if (armed != next.time || armed <= now) {
+            scheduleAzan(app)
         }
     }
 

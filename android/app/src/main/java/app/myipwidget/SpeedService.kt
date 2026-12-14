@@ -88,6 +88,9 @@ class SpeedService : Service() {
                     lastExtrasCheck = nowMs
                     refreshExtras()
                     checkIp()
+                    // rides on this existing check: re-arm the prayer-call alarm if it
+                    // was lost (e.g. by an update) — no extra timer or wakeup
+                    Beeper.ensureAzanScheduled(applicationContext)
                 }
                 ticks++
                 render()

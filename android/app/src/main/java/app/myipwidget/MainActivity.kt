@@ -333,6 +333,7 @@ class MainActivity : Activity() {
                 setOnCheckedChangeListener { _, checked ->
                     Prefs.setAzanSound(this@MainActivity, key, checked)
                     Beeper.scheduleAzan(this@MainActivity)
+                    refreshAzanSettings()
                 }
             }
         }
@@ -469,6 +470,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        refreshAzanSettings()
         handleOpen(intent)
         updateChecker.quietUpdateCheck()
         ChargeLog.observe(applicationContext, null, late = true)
@@ -549,6 +551,36 @@ class MainActivity : Activity() {
     }
 
     /** The seven-day chart: the system's numbers are read off the main thread. */
+    /** The azan settings lines: which call sounds next, and the exact-alarm warning. */
+    private fun refreshAzanSettings() {
+        val nextLine = findViewById<TextView>(R.id.azan_next) ?: return
+        val warning = findViewById<TextView>(R.id.azan_exact_warning) ?: return
+        if (!Beeper.anyAzanSound(this)) {
+            nextLine.text = getString(R.string.azan_next_none)
+        } else {
+            // the next call that will actually sound (its tick is on)
+            var cursor = System.currentTimeMillis()
+            var sounding: Azan? = null
+            repeat(8) {
+                if (sounding == null) {
+                    val candidate = Prayer.next(this, cursor)
+                    if (candidate == null) return@repeat
+                    if (Prefs.azanSound(this, resources.getResourceEntryName(candidate.nameRes))) {
+                        sounding = candidate
+                    } else {
+                        cursor = candidate.time
+                    }
+                }
+            }
+            val azan = sounding
+            nextLine.text = if (azan == null) getString(R.string.azan_next_no_city)
+            else getString(R.string.azan_next_line, getString(azan.nameRes), Prayer.clockText(azan.time))
+        }
+        val exactOff = Build.VERSION.SDK_INT >= 31 && Beeper.anyAzanSound(this) &&
+            !(getSystemService(android.app.AlarmManager::class.java)?.canScheduleExactAlarms() ?: true)
+        warning.visibility = if (exactOff) View.VISIBLE else View.GONE
+    }
+
     // ---------------------------------------------------------------- alerts, tools, backup, top apps
     private fun setupAlertsAndTools() {
         val charge = findViewById<CheckBox>(R.id.check_charge_alert)
@@ -575,12 +607,34 @@ class MainActivity : Activity() {
                 Thread { Beeper.playAzanRecording(applicationContext) }.start()
             }
         })
+        // same sound path as the real call: recording, then the phone's voice, then the melody;
+        // it does not touch the armed alarm
         findViewById<Button>(R.id.azan_test).setOnClickListener {
             Thread {
-                val ok = Beeper.playAzanRecording(applicationContext) || Beeper.sayAllahuAkbar(applicationContext)
-                if (!ok) runOnUiThread { Toast.makeText(this, R.string.azan_test_failed, Toast.LENGTH_LONG).show() }
+                val ok = Beeper.playAzanRecording(applicationContext) ||
+                    Beeper.sayAllahuAkbar(applicationContext)
+                if (!ok) Beeper.play(applicationContext, Prefs.beepSound(applicationContext))
             }.start()
         }
+        findViewById<TextView>(R.id.azan_exact_warning).setOnClickListener {
+            val intent = Intent(
+                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                android.net.Uri.parse("package:$packageName"),
+            )
+            try {
+                startActivity(intent)
+            } catch (e: Exception) {
+                try {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:$packageName"),
+                        ),
+                    )
+                } catch (e2: Exception) { }
+            }
+        }
+        refreshAzanSettings()
         findViewById<Button>(R.id.backup_save).setOnClickListener {
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -871,14 +925,14 @@ class MainActivity : Activity() {
             }
         }
         findViewById<TextView>(R.id.rate_age).text = ageText(Rate.cachedAt(this))
-        findViewById<TextView>(R.id.gold_now).apply {
-            val gold = Rate.cachedGold(this@MainActivity)
-            if (Prefs.showGold(this@MainActivity) && gold != null) {
-                visibility = View.VISIBLE
-                text = getString(R.string.gold_line, Rate.displayValue("\u06AF\u0631\u0645 18 \u062A\u0647\u0631\u0627\u0646", Rate.formatGold(gold)))
-            } else {
-                visibility = View.GONE
-            }
+        // gold gets its own row (label right, price left) so RTL/LTR mixing cannot scramble it
+        val gold = Rate.cachedGold(this)
+        val showGold = Prefs.showGold(this) && gold != null
+        findViewById<View>(R.id.gold_row).visibility = if (showGold) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.gold_divider).visibility = if (showGold) View.VISIBLE else View.GONE
+        if (showGold) {
+            findViewById<TextView>(R.id.gold_now).text =
+                Rate.displayValue("\u06AF\u0631\u0645 18 \u062A\u0647\u0631\u0627\u0646", Rate.formatGold(gold!!))
         }
         showPrayerStrip()
         val now = java.util.Calendar.getInstance()

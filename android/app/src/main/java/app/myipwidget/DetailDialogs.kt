@@ -639,8 +639,22 @@ object DetailDialogs {
                 else -> Rate.savedHistory(activity).takeLast(30)
             }
             for ((i, b) in modeButtons.withIndex()) {
-                b.alpha = if (i == mode) 1f else 0.7f
-                b.setTypeface(b.typeface, if (i == mode) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                // the chosen mode is filled blue with white bold text; the others stay
+                // card-coloured with a clear border, in both themes
+                if (i == mode) {
+                    b.background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                        cornerRadius = dp(activity, 12).toFloat()
+                        setColor(0xFF3D6FE0.toInt())
+                    }
+                    b.setTextColor(0xFFFFFFFF.toInt())
+                    b.setTypeface(b.typeface, android.graphics.Typeface.BOLD)
+                } else {
+                    b.setBackgroundResource(R.drawable.card_bg)
+                    b.setTextColor(activity.getColor(R.color.widget_text))
+                    b.setTypeface(b.typeface, android.graphics.Typeface.NORMAL)
+                }
+                b.alpha = 1f
             }
             if (values.size < 2) {
                 chart.visibility = View.GONE
@@ -661,6 +675,8 @@ object DetailDialogs {
             val b = android.widget.Button(activity).apply {
                 text = activity.getString(labelRes)
                 textSize = 14f
+                isAllCaps = false
+                maxLines = 1
                 setOnClickListener { mode = i; renderChart() }
             }
             modeButtons.add(b)

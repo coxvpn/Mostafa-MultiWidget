@@ -174,6 +174,15 @@ object Prefs {
         prefs(context).edit().putBoolean("azan_sound_$key", value).apply()
     }
 
+    /** The prayer-call alarm last handed to Android (moment + call key), so the periodic
+     *  check can tell whether the next call is already armed. 0/"" when none is armed. */
+    fun azanAlarmTime(context: Context) = prefs(context).getLong("azan_alarm_time", 0L)
+    fun azanAlarmKey(context: Context) = prefs(context).getString("azan_alarm_key", "") ?: ""
+
+    fun setAzanAlarm(context: Context, time: Long, key: String) {
+        prefs(context).edit().putLong("azan_alarm_time", time).putString("azan_alarm_key", key).apply()
+    }
+
     /** A sound file picked from the phone (sound number 20). */
     fun beepCustomUri(context: Context): String = prefs(context).getString("beep_custom_uri", "") ?: ""
     fun beepCustomName(context: Context): String = prefs(context).getString("beep_custom_name", "") ?: ""

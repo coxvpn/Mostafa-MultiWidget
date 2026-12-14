@@ -59,7 +59,6 @@
     <string name="azan_asr">Asr</string>
     <string name="azan_isha">Isha</string>
     <string name="home_usage_title">Today usage</string>
-    <string name="gold_line">18k gold gram: %1$s Toman</string>
     <string name="widget_row">➕ Add the widget to the home screen</string>
     <string name="notice_azan">اذان %1$s %2$s (%3$s مانده)</string>
     <string name="show_aqi">Show the air quality (AQI)</string>
@@ -214,6 +213,10 @@
     <string name="section_tools">Tools</string>
     <string name="azan_test">Test the prayer-call sound</string>
     <string name="azan_test_failed">The sound could not be played.</string>
+    <string name="azan_next_line">Next prayer call: %1$s %2$s</string>
+    <string name="azan_next_none">The prayer-call sound is off; tick a call to hear the “Allahu Akbar”.</string>
+    <string name="azan_next_no_city">Choose a city first for the prayer-call sound.</string>
+    <string name="azan_exact_warning">⚠️ The exact-alarm permission is off, so the prayer-call sound may be late or not play. Tap here to turn it on.</string>
     <string name="backup_save">Save a backup of the settings</string>
     <string name="backup_load">Restore the settings from a backup</string>
     <string name="backup_saved">Backup saved.</string>
@@ -388,4 +391,6 @@
     <string name="widget_azan_name">Azan only</string>
     <string name="widget_azan_desc">Only the time left to the next prayer call</string>
     <string name="widget_toman">Toman</string>
+    <string name="card_gold">18k gold gram</string>
+    <string name="toman">Toman</string>
 </resources>

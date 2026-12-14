@@ -72,31 +72,17 @@ object Prayer {
         return midDay(jd, t) + deg(Math.acos(x.coerceIn(-1.0, 1.0))) / 15.0
     }
 
-    /** Dawn, noon and sunset of one day, as hours of the local clock. */
-    private fun hours(year: Int, month: Int, day: Int, lat: Double, lon: Double, zone: Double): DoubleArray {
-        val jd = julian(year, month, day) - lon / (15.0 * 24.0)
-        var fajr = 5.0
-        var dhuhr = 12.0
-        var maghrib = 18.0
-        repeat(2) {
-            fajr = angleTime(jd, lat, FAJR_ANGLE, fajr / 24.0, true)
-            dhuhr = midDay(jd, dhuhr / 24.0)
-            maghrib = angleTime(jd, lat, MAGHRIB_ANGLE, maghrib / 24.0, false)
-        }
-        val shift = zone - lon / 15.0
-        return doubleArrayOf(fajr + shift, dhuhr + shift, maghrib + shift)
-    }
-
     private val NAMES = intArrayOf(R.string.azan_fajr, R.string.azan_dhuhr, R.string.azan_maghrib)
     private val NAMES5 = intArrayOf(
         R.string.azan_fajr, R.string.azan_dhuhr, R.string.azan_asr, R.string.azan_maghrib, R.string.azan_isha,
     )
 
-    /** Today's five prayer times for the chosen city (صبح، ظهر، عصر، مغرب، عشا), or empty without a city. */
-    fun today(context: Context): List<Azan> {
-        val lat = Prefs.cityLat(context) ?: return emptyList()
-        val lon = Prefs.cityLon(context) ?: return emptyList()
-        val base = Calendar.getInstance()
+    /**
+     * The five prayer times of the day that [base] falls in, the one shared calculation behind
+     * the home strip, the next-azan line, the widgets and the notification. Times are rounded
+     * to the nearest minute here, so the same prayer shows the same minute everywhere.
+     */
+    private fun five(base: Calendar, lat: Double, lon: Double): List<Azan> {
         val zone = base.timeZone.getOffset(base.timeInMillis) / 3600000.0
         val jd = julian(base.get(Calendar.YEAR), base.get(Calendar.MONTH) + 1, base.get(Calendar.DAY_OF_MONTH)) - lon / (15.0 * 24.0)
         var fajr = 5.0
@@ -116,22 +102,20 @@ object Prayer {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis
         return listOf(fajr, dhuhr, asr, maghrib, isha).mapIndexed { i, h ->
-            Azan(NAMES5[i], midnight + Math.round((h + shift) * 3600000.0))
+            Azan(NAMES5[i], midnight + Math.round((h + shift) * 60.0) * 60_000L)
         }
     }
 
-    /** The calls of the day that [base] falls in, in time order. */
-    private fun day(base: Calendar, lat: Double, lon: Double): List<Azan> {
-        val zone = base.timeZone.getOffset(base.timeInMillis) / 3600000.0
-        val h = hours(base.get(Calendar.YEAR), base.get(Calendar.MONTH) + 1, base.get(Calendar.DAY_OF_MONTH), lat, lon, zone)
-        val midnight = (base.clone() as Calendar).apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        return h.indices.map { Azan(NAMES[it], midnight + Math.round(h[it] * 3600000.0)) }
+    /** Today's five prayer times for the chosen city (صبح، ظهر، عصر، مغرب، عشا), or empty without a city. */
+    fun today(context: Context): List<Azan> {
+        val lat = Prefs.cityLat(context) ?: return emptyList()
+        val lon = Prefs.cityLon(context) ?: return emptyList()
+        return five(Calendar.getInstance(), lat, lon)
     }
+
+    /** The three announced calls of the day that [base] falls in, in time order. */
+    private fun day(base: Calendar, lat: Double, lon: Double): List<Azan> =
+        five(base, lat, lon).filter { it.nameRes in NAMES }
 
     /** The next call after [now], or null when no city is chosen. */
     fun next(context: Context, now: Long = System.currentTimeMillis()): Azan? {
