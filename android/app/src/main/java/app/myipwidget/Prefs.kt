@@ -90,12 +90,25 @@ object Prefs {
         prefs(context).edit().putString("language", value).apply()
     }
 
-    /** The same context, with the language chosen in the app. */
+    /** App theme: 0 dark (default, as before), 1 light, 2 follow the phone. */
+    fun appTheme(context: Context): Int = prefs(context).getInt("app_theme", 0).coerceIn(0, 2)
+
+    fun setAppTheme(context: Context, value: Int) {
+        prefs(context).edit().putInt("app_theme", value.coerceIn(0, 2)).apply()
+    }
+
+    /** The same context, with the language and the app theme (dark / light / phone) chosen in the app. */
     fun localized(base: Context): Context {
         val config = android.content.res.Configuration(base.resources.configuration)
         val locale = java.util.Locale(language(base))
         config.setLocale(locale)
         config.setLayoutDirection(locale)
+        val night = when (appTheme(base)) {
+            0 -> android.content.res.Configuration.UI_MODE_NIGHT_YES
+            1 -> android.content.res.Configuration.UI_MODE_NIGHT_NO
+            else -> config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        }
+        config.uiMode = (config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or night
         return base.createConfigurationContext(config)
     }
 

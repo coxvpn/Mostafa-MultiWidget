@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:padding="10dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:id="@+id/small_title" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:gravity="center" android:maxLines="1"
+            android:ellipsize="end" android:textColor="@color/widget_dim" android:textSize="14sp"/>
+        <TextView android:id="@+id/refresh" android:layout_width="28dp" android:layout_height="28dp"
+            android:background="@drawable/btn_bg" android:contentDescription="@string/refresh"
+            android:gravity="center" android:text="↻" android:textColor="@color/widget_text" android:textSize="16sp"/>
+        <Chronometer android:id="@+id/small_count" android:layout_width="wrap_content" android:layout_height="wrap_content" android:visibility="gone"/>
+</LinearLayout>
+    <TextView android:id="@+id/small_value" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:maxLines="1" android:ellipsize="end"
+        android:textColor="@color/widget_text" android:textStyle="bold"
+        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="12sp"
+        android:autoSizeMaxTextSize="34sp" android:autoSizeStepGranularity="1sp"/>
+    <TextView android:id="@+id/small_sub" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:maxLines="1" android:ellipsize="end"
+        android:textColor="@color/widget_dim" android:textSize="13sp"/>
+    <Chronometer android:id="@+id/small_count" android:layout_width="wrap_content" android:layout_height="wrap_content" android:visibility="gone"/>
+</LinearLayout>

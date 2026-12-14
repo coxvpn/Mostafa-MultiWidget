@@ -205,6 +205,24 @@ class MainActivity : Activity() {
             text = getString(R.string.theme_button, choices.themeName(Prefs.theme(this@MainActivity)))
             setOnClickListener { choices.askTheme(this) }
         }
+        // app theme: dark (default), light, or follow the phone; widgets keep their own backgrounds
+        findViewById<Button>(R.id.choose_app_theme).apply {
+            val names = resources.getStringArray(R.array.app_theme_names)
+            text = getString(R.string.app_theme_button, names[Prefs.appTheme(this@MainActivity)])
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(R.string.app_theme_title)
+                    .setSingleChoiceItems(names, Prefs.appTheme(this@MainActivity)) { dialog, which ->
+                        dialog.dismiss()
+                        if (which != Prefs.appTheme(this@MainActivity)) {
+                            Prefs.setAppTheme(this@MainActivity, which)
+                            recreate()
+                        }
+                    }
+                    .show()
+            }
+        }
+        findViewById<Button>(R.id.qibla_button).setOnClickListener { Qibla.show(this) }
         findViewById<Button>(R.id.icon_style).apply {
             text = getString(R.string.icon_style_button, choices.iconStyleName(Prefs.iconStyle(this@MainActivity)))
             setOnClickListener { choices.askIconStyle(this) }
@@ -804,7 +822,7 @@ class MainActivity : Activity() {
 
         // the prayer call that is next
         val azan = if (Prefs.showPrayer(this)) Prayer.next(this) else null
-        findViewById<View>(R.id.azan_divider).visibility = if (azan == null) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.azan_divider).visibility = View.VISIBLE
         findViewById<TextView>(R.id.azan_now).apply {
             if (azan == null) {
                 visibility = View.GONE

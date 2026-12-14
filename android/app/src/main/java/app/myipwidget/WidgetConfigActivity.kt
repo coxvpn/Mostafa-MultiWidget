@@ -82,11 +82,15 @@ class WidgetConfigActivity : Activity() {
             setPadding(0, dp(8), 0, dp(16))
         })
 
-        val layoutNames = resources.getStringArray(R.array.layout_names)
-        column.addView(title(getString(R.string.widget_config_layout), 16f))
-        column.addView(choiceButton(
-            { layoutNames[layout.coerceIn(0, layoutNames.size - 1)] }, layoutNames, { layout },
-        ) { layout = it })
+        // the small single-purpose widgets have no layout choice, and the dollar one no city
+        val smallKind = SmallWidgetProvider.kindOf(this, widgetId)
+        if (smallKind < 0) {
+            val layoutNames = resources.getStringArray(R.array.layout_names)
+            column.addView(title(getString(R.string.widget_config_layout), 16f))
+            column.addView(choiceButton(
+                { layoutNames[layout.coerceIn(0, layoutNames.size - 1)] }, layoutNames, { layout },
+            ) { layout = it })
+        }
 
         val themeNames = resources.getStringArray(R.array.theme_names)
         column.addView(title(getString(R.string.widget_config_theme), 16f).apply { setPadding(0, dp(16), 0, 0) })
@@ -103,9 +107,11 @@ class WidgetConfigActivity : Activity() {
         }
         paintCity()
         cityButton.setOnClickListener { askCity { paintCity() } }
-        column.addView(cityButton, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { topMargin = dp(16) })
+        if (smallKind != SmallWidgetProvider.KIND_DOLLAR) {
+            column.addView(cityButton, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(16) })
+        }
 
         column.addView(Button(this).apply {
             text = getString(R.string.widget_config_save)

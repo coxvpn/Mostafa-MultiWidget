@@ -103,7 +103,8 @@ class IpWidget : AppWidgetProvider() {
 
         private fun hasWidgets(context: Context): Boolean {
             val manager = AppWidgetManager.getInstance(context)
-            return manager.getAppWidgetIds(ComponentName(context, IpWidget::class.java)).isNotEmpty()
+            return manager.getAppWidgetIds(ComponentName(context, IpWidget::class.java)).isNotEmpty() ||
+                SmallWidgetProvider.hasAny(context)
         }
 
         fun describeCached(context: Context): Display {
@@ -224,6 +225,19 @@ class IpWidget : AppWidgetProvider() {
             views.setInt(R.id.info, "setBackgroundResource", look.panel)
         }
 
+        /** Background and text colours of a small widget, from its own theme choice. */
+        fun applySmallTheme(context: Context, views: RemoteViews, theme: Int) {
+            val look = look(theme) ?: return
+            views.setInt(R.id.root, "setBackgroundResource", look.bg)
+            views.setTextColor(R.id.small_value, look.text)
+            views.setTextColor(R.id.small_title, look.dim)
+            views.setTextColor(R.id.small_sub, look.dim)
+            views.setTextColor(R.id.refresh, look.text)
+            views.setInt(R.id.refresh, "setBackgroundResource", look.button)
+            // the azan countdown only exists on the azan widget; harmless elsewhere
+            try { views.setTextColor(R.id.small_count, look.prayer) } catch (e: Exception) { }
+        }
+
         /** An IPv6 address is long: "IPv6 2a01:4f8…1" is enough for the widget. */
         private fun shortIp(ip: String): String {
             if (!ip.contains(':')) return ip
@@ -233,7 +247,7 @@ class IpWidget : AppWidgetProvider() {
         }
 
         /** Wakes the widget up when the prayer call comes, so it can switch to the next one. */
-        private fun schedulePrayerRedraw(context: Context, at: Long) {
+        fun schedulePrayerRedraw(context: Context, at: Long) {
             try {
                 val alarms = context.getSystemService(AlarmManager::class.java) ?: return
                 val pending = PendingIntent.getBroadcast(
@@ -249,6 +263,8 @@ class IpWidget : AppWidgetProvider() {
         private val cityRefreshing = java.util.Collections.synchronizedSet(HashSet<Int>())
 
         fun render(context: Context, display: Display, busy: Boolean = false) {
+            // the small single-purpose widgets share this data and refresh cycle
+            SmallWidgetProvider.renderAll(context, busy)
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, IpWidget::class.java))
             if (ids.isEmpty()) return
@@ -261,7 +277,7 @@ class IpWidget : AppWidgetProvider() {
         }
 
         /** A widget with its own city: its weather is read for that place, then it is redrawn. */
-        private fun refreshWidgetCity(context: Context, id: Int) {
+        fun refreshWidgetCity(context: Context, id: Int) {
             if (!WidgetPrefs.ownCity(context, id)) return
             val lat = WidgetPrefs.cityLat(context, id) ?: return
             val lon = WidgetPrefs.cityLon(context, id) ?: return

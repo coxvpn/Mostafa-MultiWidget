@@ -366,4 +366,21 @@
     <string name="cond_rain">Rain</string>
     <string name="cond_snow">Snow</string>
     <string name="cond_thunder">Thunderstorm</string>
+    <string name="app_theme_button">App theme: %1$s</string>
+    <string name="app_theme_title">App theme</string>
+    <string-array name="app_theme_names"><item>Dark</item><item>Light</item><item>Follow phone</item></string-array>
+    <string name="qibla_button">🧭 Qibla</string>
+    <string name="qibla_title">Qibla compass</string>
+    <string name="qibla_bearing">Qibla from %1$s: %2$d degrees</string>
+    <string name="qibla_hint">Hold the phone flat and turn until the arrow points up.</string>
+    <string name="qibla_calibrate">Compass is not accurate; wave the phone in a figure 8 a few times.</string>
+    <string name="qibla_no_sensor">This phone has no compass; qibla from your city is %1$d degrees.</string>
+    <string name="qibla_no_city">Choose your city in settings first.</string>
+    <string name="widget_dollar_name">Dollar only</string>
+    <string name="widget_dollar_desc">Only the dollar rate</string>
+    <string name="widget_weather_name">Weather only</string>
+    <string name="widget_weather_desc">Only the city temperature and weather</string>
+    <string name="widget_azan_name">Azan only</string>
+    <string name="widget_azan_desc">Only the time left to the next prayer call</string>
+    <string name="widget_toman">Toman</string>
 </resources>

@@ -364,4 +364,21 @@
     <string name="cond_rain">بارانی</string>
     <string name="cond_snow">برفی</string>
     <string name="cond_thunder">رعدوبرق</string>
+    <string name="app_theme_button">تم برنامه: %1$s</string>
+    <string name="app_theme_title">تم برنامه</string>
+    <string-array name="app_theme_names"><item>تیره</item><item>روشن</item><item>خودکار با گوشی</item></string-array>
+    <string name="qibla_button">🧭 قبله‌نما</string>
+    <string name="qibla_title">قبله‌نما</string>
+    <string name="qibla_bearing">جهت قبله از %1$s: %2$d درجه</string>
+    <string name="qibla_hint">گوشی را صاف نگه دارید و بچرخید تا فلش رو به بالا قرار بگیرد.</string>
+    <string name="qibla_calibrate">قطب‌نما دقیق نیست؛ گوشی را چند بار به شکل عدد ۸ بچرخانید.</string>
+    <string name="qibla_no_sensor">این گوشی قطب‌نما ندارد؛ جهت قبله از شهر شما %1$d درجه است.</string>
+    <string name="qibla_no_city">اول شهر را در تنظیمات انتخاب کنید.</string>
+    <string name="widget_dollar_name">فقط دلار</string>
+    <string name="widget_dollar_desc">فقط نرخ دلار</string>
+    <string name="widget_weather_name">فقط هوا</string>
+    <string name="widget_weather_desc">فقط دما و هوای شهر</string>
+    <string name="widget_azan_name">فقط اذان</string>
+    <string name="widget_azan_desc">فقط مانده تا اذان بعدی</string>
+    <string name="widget_toman">تومان</string>
 </resources>
