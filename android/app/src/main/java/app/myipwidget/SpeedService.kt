@@ -265,6 +265,13 @@ class SpeedService : Service() {
     private val LRM = "\u200E"
     private val DOT = "  \u00B7  "
 
+    /** "  ·  updated 14:30" after the temperature and the rate in the expanded text. */
+    private fun stamp(millis: Long): String {
+        if (millis <= 0L) return ""
+        val clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(millis))
+        return DOT + FSI + getString(R.string.notice_updated, LRM + clock + LRM) + PDI
+    }
+
     /** Weather and city: "14°C · Karaj" (empty when off or unknown). */
     private fun tempPart(withAqi: Boolean): String {
         if (!Prefs.noticeTemp(this) || !Prefs.hasCity(this)) return ""
@@ -272,7 +279,8 @@ class SpeedService : Service() {
         return LRM + Weather.format(weather) +
             (if (withAqi && weather.aqi > 0) DOT + "AQI " + weather.aqi else "") +
             DOT + FSI + (if (withAqi) Prefs.cityLabel(this) else Prefs.cityName(this)) + PDI + LRM +
-            (if (withAqi && !Prefs.noticeDate(this)) (Occasions.today()?.let { DOT + FSI + Occasions.sign(it) + PDI } ?: "") else "")
+            (if (withAqi && !Prefs.noticeDate(this)) (Occasions.today()?.let { DOT + FSI + Occasions.sign(it) + PDI } ?: "") else "") +
+            (if (withAqi) stamp(Weather.updatedAt(this)) else "")
     }
 
     /** The Persian part of the date line, made a little bigger in the expanded text. */
@@ -293,11 +301,11 @@ class SpeedService : Service() {
         return FSI + PersianDate.full(java.util.Calendar.getInstance()).substringBefore("\n") + PDI
     }
 
-    private fun ratePart(): String {
+    private fun ratePart(withTime: Boolean): String {
         if (!Prefs.noticeRate(this)) return ""
         val rate = Rate.cached(this) ?: return ""
         val arrow = when (Rate.trend(this)) { 1 -> "\u25B2 "; -1 -> "\u25BC "; else -> "" }
-        return LRM + arrow + Rate.format(rate)
+        return LRM + arrow + Rate.format(rate) + (if (withTime) stamp(Rate.updatedAt(this)) else "")
     }
 
     private fun usagePart(): String {
@@ -330,7 +338,7 @@ class SpeedService : Service() {
         val keys = Prefs.noticeOrder(this)
         fun longOf(key: String): String = when (key) {
             "temp" -> tempPart(true)
-            "rate" -> ratePart()
+            "rate" -> ratePart(true)
             "usage" -> usagePart()
             "date" -> datePart()
             else -> azanPart(true)
@@ -341,6 +349,7 @@ class SpeedService : Service() {
             "prayer" -> if (Prefs.noticePrayer(this)) shortDate() else ""
             "date" -> if (Prefs.noticePrayer(this)) "" else shortDate()
             "temp" -> tempPart(false)
+            "rate" -> ratePart(false)
             else -> longOf(key)
         }
         val longs = keys.map { it to longOf(it) }.filter { it.second.isNotEmpty() }

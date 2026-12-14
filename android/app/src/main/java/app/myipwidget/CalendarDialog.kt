@@ -18,7 +18,17 @@ object CalendarDialog {
 
     private fun dp(activity: Activity, v: Int) = (v * activity.resources.displayMetrics.density).toInt()
 
+    /** The calendar as a dialog (kept for any caller that wants a pop-up). */
     fun show(activity: Activity) {
+        AlertDialog.Builder(activity)
+            .setTitle(R.string.calendar_title)
+            .setView(ScrollView(activity).apply { addView(build(activity)) })
+            .setPositiveButton(R.string.detail_close, null)
+            .show()
+    }
+
+    /** The calendar as a view: the calendar tab puts it on the page. */
+    fun build(activity: Activity): View {
         val now = Calendar.getInstance()
         val today = PersianDate.fromGregorian(now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1, now.get(Calendar.DAY_OF_MONTH))
         var year = today.first
@@ -198,10 +208,6 @@ object CalendarDialog {
         body.addView(buttons)
         body.addView(list)
         render()
-        AlertDialog.Builder(activity)
-            .setTitle(R.string.calendar_title)
-            .setView(ScrollView(activity).apply { addView(body) })
-            .setPositiveButton(R.string.detail_close, null)
-            .show()
+        return body
     }
 }

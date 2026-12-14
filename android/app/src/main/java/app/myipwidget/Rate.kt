@@ -50,6 +50,9 @@ object Rate {
 
     fun cached(context: Context): String? = prefs(context).getString("digits", null)
 
+    /** When the saved rate was fetched (0 when there is none). */
+    fun updatedAt(context: Context): Long = prefs(context).getLong("time", 0L)
+
     private const val GOLD_LABEL = "گرم 18 تهران"
     private val TGJU_FEEDS = listOf("https://call1.tgju.org/ajax.json", "https://call3.tgju.org/ajax.json")
 

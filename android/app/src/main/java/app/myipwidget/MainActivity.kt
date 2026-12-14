@@ -82,7 +82,10 @@ class MainActivity : Activity() {
             DetailDialogs.showTopApps(this) { grantUsage.performClick() }
         }
         findViewById<View>(R.id.card_usage).setOnClickListener { DetailDialogs.showWeek(this) { grantUsage.performClick() } }
-        findViewById<View>(R.id.tile_weather).setOnClickListener { DetailDialogs.showForecast(this) }
+        // the weather card: the forecast, or (while no city is chosen) the choice of the city
+        findViewById<View>(R.id.tile_weather).setOnClickListener {
+            if (Prefs.hasCity(this) && Weather.cached(this) != null) DetailDialogs.showForecast(this) else askCity()
+        }
         ipView.setOnClickListener { copyIp() }
 
         checkWeather.isChecked = Prefs.showWeather(this)
@@ -206,8 +209,7 @@ class MainActivity : Activity() {
             noticeToggle.text = getString(if (open) R.string.notice_toggle_open else R.string.notice_toggle_closed)
         }
         findViewById<Button>(R.id.check_update).setOnClickListener { checkUpdate() }
-        findViewById<Button>(R.id.check_update_home).setOnClickListener { checkUpdate() }
-        findViewById<View>(R.id.tile_date).setOnClickListener { CalendarDialog.show(this) }
+        buildCalendar()
         buildBeepSlots()
         setupAlertsAndTools()
         colorizeCards()
@@ -232,24 +234,44 @@ class MainActivity : Activity() {
             beepTimes.visibility = if (open) View.VISIBLE else View.GONE
             beepToggle.text = getString(if (open) R.string.beep_times_open else R.string.beep_times_closed)
         }
-        // the main page shows the data; the three lines at the top open and close the settings page
-        val dataPage = findViewById<View>(R.id.data_page)
+        // three tabs at the bottom (home, calendar, tools); the three lines at the top open and close the settings page
+        val pageIds = linkedMapOf("home" to R.id.home_page, "calendar" to R.id.calendar_page, "tools" to R.id.tools_page, "settings" to R.id.settings_page)
+        val navIds = linkedMapOf("home" to R.id.nav_home, "calendar" to R.id.nav_calendar, "tools" to R.id.nav_tools)
         val settingsPage = findViewById<View>(R.id.settings_page)
         val menu = findViewById<TextView>(R.id.menu_button)
         val title = findViewById<TextView>(R.id.page_title)
         val subtitle = findViewById<TextView>(R.id.page_subtitle)
         val updateBox = findViewById<View>(R.id.update_box)
-        fun showSettings(on: Boolean) {
-            settingsPage.visibility = if (on) View.VISIBLE else View.GONE
-            dataPage.visibility = if (on) View.GONE else View.VISIBLE
-            menu.text = if (on) "\u2715" else "\u2630"
-            title.text = getString(if (on) R.string.settings_title else R.string.app_name)
-            title.gravity = if (on) android.view.Gravity.END else android.view.Gravity.START
-            subtitle.visibility = if (on) View.VISIBLE else View.GONE
-            updateBox.visibility = if (on) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.bottom_nav).layoutDirection =
+            if (Prefs.language(this) == "en") View.LAYOUT_DIRECTION_LTR else View.LAYOUT_DIRECTION_RTL
+        var tab = "home"
+        fun showPage(key: String) {
+            val settings = key == "settings"
+            if (!settings) tab = key
+            for ((name, id) in pageIds) findViewById<View>(id).visibility = if (name == key) View.VISIBLE else View.GONE
+            menu.text = if (settings) "\u2715" else "\u2630"
+            title.text = getString(if (settings) R.string.settings_title else R.string.app_name)
+            title.gravity = if (settings) android.view.Gravity.END else android.view.Gravity.START
+            subtitle.visibility = if (settings) View.VISIBLE else View.GONE
+            updateBox.visibility = if (settings) View.GONE else View.VISIBLE
+            for ((name, id) in navIds) findViewById<TextView>(id).apply {
+                val selected = !settings && name == key
+                alpha = if (selected) 1f else 0.55f
+                setTextColor(if (selected) 0xFF3D6FE0.toInt() else 0xFF444444.toInt())
+                typeface = if (selected) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+            }
         }
-        menu.setOnClickListener { showSettings(settingsPage.visibility != View.VISIBLE) }
-        backToData = { if (settingsPage.visibility == View.VISIBLE) { showSettings(false); true } else false }
+        for ((name, id) in navIds) findViewById<View>(id).setOnClickListener { showPage(name) }
+        menu.setOnClickListener { showPage(if (settingsPage.visibility == View.VISIBLE) tab else "settings") }
+        // the back key: from the settings to the tab, from another tab to the home tab, and only then out of the app
+        backToData = {
+            when {
+                settingsPage.visibility == View.VISIBLE -> { showPage(tab); true }
+                tab != "home" -> { showPage("home"); true }
+                else -> false
+            }
+        }
+        showPage("home")
         val beepBody = findViewById<View>(R.id.beep_body)
         findViewById<CheckBox>(R.id.check_beep_enabled).apply {
             isChecked = Prefs.beepEnabled(this@MainActivity)
@@ -271,20 +293,13 @@ class MainActivity : Activity() {
         }
         Beeper.schedule(this)
         Beeper.scheduleAzan(this)
-        // the first time: the notification is on, and the phone asks for the notification permission
+        // the first time: nothing is switched on and the phone is asked for nothing. The person turns on the
+        // notification bar, the usage access, the position, the battery setting and the widget himself (settings / tools).
         if (!Prefs.firstRunDone(this)) {
             Prefs.setFirstRunDone(this)
-            Prefs.setNoticeEnabled(this, true)
-            Prefs.setShowSpeedNotice(this, true)
-            firstRun = true
-            noticeChanged(Prefs.noticeEnabled(this))
-            // no permission question was needed: go on at once; otherwise after the answer
-            if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-                Handler(Looper.getMainLooper()).post { firstRunUsage() }
-            }
-        } else {
-            SpeedService.sync(this)
+            Prefs.setNoticeEnabled(this, false)
         }
+        SpeedService.sync(this)
         findViewById<Button>(R.id.choose_beep_sound).apply {
             text = getString(R.string.beep_sound_button, soundName(Prefs.beepSound(this@MainActivity)))
             setOnClickListener { askSound(this) }
@@ -327,7 +342,6 @@ class MainActivity : Activity() {
         showExtras()
         refresh()
         findViewById<Button>(R.id.battery).setOnClickListener { requestUnrestricted() }
-        askUnrestrictedOnce()
     }
 
     private fun soundName(index: Int): String =
@@ -561,19 +575,6 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Right after the first start: explain, then show the phone's question. Asked only once. */
-    private fun askUnrestrictedOnce() {
-        val prefs = getSharedPreferences("settings", Context.MODE_PRIVATE)
-        if (isUnrestricted() || prefs.getBoolean("battery_asked", false)) return
-        prefs.edit().putBoolean("battery_asked", true).apply()
-        AlertDialog.Builder(this)
-            .setTitle(R.string.battery_title)
-            .setMessage(R.string.battery_message)
-            .setPositiveButton(R.string.battery_allow) { _, _ -> requestUnrestricted() }
-            .setNegativeButton(R.string.battery_later, null)
-            .show()
-    }
-
     private var backToData: () -> Boolean = { false }
 
     @Deprecated("Deprecated in Java")
@@ -587,8 +588,6 @@ class MainActivity : Activity() {
         from.removeExtra("open")
         when (what) {
             "rate" -> DetailDialogs.showPrices(this)
-            "weather" -> DetailDialogs.showForecast(this)
-            "calendar" -> CalendarDialog.show(this)
         }
     }
 
@@ -603,11 +602,8 @@ class MainActivity : Activity() {
         handleOpen(intent)
         quietUpdateCheck()
         ChargeLog.observe(applicationContext, null, late = true)
-        // coming back from the usage-access settings page: use the new permission
-        if (waitingUsage) {
-            waitingUsage = false
-            Handler(Looper.getMainLooper()).post { firstRunLocation() }
-        }
+        // a new day: the calendar tab opens on the new month and day
+        if (java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR) != calendarDay) buildCalendar()
         showExtras()
         updateExtras()
         showClockMode()
@@ -627,6 +623,7 @@ class MainActivity : Activity() {
     private val chargeTick = object : Runnable {
         override fun run() {
             showCharge()
+            showAges()
             chargeHandler.postDelayed(this, 2000L)
         }
     }
@@ -853,17 +850,13 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 6) {
             if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) useGps()
-            else {
-                Toast.makeText(this, R.string.gps_denied, Toast.LENGTH_LONG).show()
-                firstRunPin()
-            }
+            else Toast.makeText(this, R.string.gps_denied, Toast.LENGTH_LONG).show()
             return
         }
         if (grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED) {
             Toast.makeText(this, R.string.notice_denied, Toast.LENGTH_LONG).show()
         }
         SpeedService.sync(this)
-        if (requestCode == 5) firstRunUsage()
     }
 
     /** Asks the home screen to add the widget (the phone shows its own "add" question). */
@@ -972,8 +965,12 @@ class MainActivity : Activity() {
         // the weather tile: big temperature, smaller high / low, air quality and the city
         val weather = Weather.cached(this)
         val tile = findViewById<View>(R.id.tile_weather)
+        val weatherBody = findViewById<View>(R.id.weather_body)
+        val weatherEmpty = findViewById<TextView>(R.id.weather_empty)
+        tile.visibility = if (Prefs.showWeather(this)) View.VISIBLE else View.GONE
         if (Prefs.hasCity(this) && weather != null) {
-            tile.visibility = View.VISIBLE
+            weatherBody.visibility = View.VISIBLE
+            weatherEmpty.visibility = View.GONE
             val night = now.get(java.util.Calendar.HOUR_OF_DAY).let { it < 6 || it >= 18 }
             findViewById<TextView>(R.id.sun_now).text = if (night && weather.code == 0) "\uD83C\uDF19" else Weather.symbol(weather.code)
             weatherNow.text = Math.round(weather.temp).toString() + "\u00B0"
@@ -991,10 +988,14 @@ class MainActivity : Activity() {
             }
             findViewById<TextView>(R.id.city_now).text = "\u2068" + Prefs.cityLabel(this) + "\u2069"
         } else {
-            tile.visibility = View.GONE
+            // no city yet (nothing is asked at the start): the card says so and a tap chooses the city
+            weatherBody.visibility = View.GONE
+            weatherEmpty.visibility = View.VISIBLE
+            weatherEmpty.text = getString(if (Prefs.hasCity(this)) R.string.weather_loading else R.string.weather_choose_city)
         }
 
         updateAge()
+        showAges()
         cityName.text = if (Prefs.hasCity(this)) Prefs.cityName(this) else getString(R.string.no_city)
 
         val hasAccess = Usage.hasAccess(this)
@@ -1007,6 +1008,42 @@ class MainActivity : Activity() {
             else -> ""
         }
         usageNow.visibility = if (usageNow.text.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun ageText(millis: Long): String {
+        val minutes = ((System.currentTimeMillis() - millis) / 60000L).toInt().coerceAtLeast(0)
+        return when {
+            minutes < 1 -> getString(R.string.now_word)
+            minutes < 60 -> getString(R.string.min_ago, minutes)
+            else -> getString(R.string.hours_ago, minutes / 60)
+        }
+    }
+
+    /** "Updated: 14:30 (5 min ago)" under the weather and under the dollar rate. */
+    private fun showAges() {
+        fun put(id: Int, at: Long, visible: Boolean) {
+            findViewById<TextView>(id).apply {
+                if (at <= 0L || !visible) {
+                    visibility = View.GONE
+                } else {
+                    visibility = View.VISIBLE
+                    val clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(at))
+                    text = getString(R.string.last_update, "\u200E" + clock + "\u200E (" + ageText(at) + ")")
+                }
+            }
+        }
+        put(R.id.weather_age, Weather.updatedAt(this), Prefs.hasCity(this) && Weather.cached(this) != null)
+        put(R.id.rate_age, Rate.updatedAt(this), Rate.cached(this) != null)
+    }
+
+    private var calendarDay = -1
+
+    /** The calendar tab: the month grid is built into its card (again when the day changes). */
+    private fun buildCalendar() {
+        val box = findViewById<LinearLayout>(R.id.calendar_box)
+        box.removeAllViews()
+        box.addView(CalendarDialog.build(this))
+        calendarDay = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR)
     }
 
     /** Looks up the weather / volume in the background, then redraws this screen and the widget. */
@@ -1056,47 +1093,7 @@ class MainActivity : Activity() {
     }
 
     // ---------------------------------------------------------------- the city
-    // ---------------------------------------------------------------- the first run, one question after the other:
-    // usage access, then the position (the city comes from GPS), then the widget on the home screen
-    private var firstRun = false
-    private var waitingUsage = false
-
-    private fun firstRunUsage() {
-        if (!firstRun) return
-        if (Usage.hasAccess(this)) { firstRunLocation(); return }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.first_usage_title)
-            .setMessage(R.string.first_usage_message)
-            .setCancelable(false)
-            .setPositiveButton(R.string.first_usage_allow) { _, _ ->
-                waitingUsage = true
-                try { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) } catch (e: Exception) { waitingUsage = false; firstRunLocation() }
-            }
-            .setNegativeButton(R.string.battery_later) { _, _ -> firstRunLocation() }
-            .show()
-    }
-
-    private fun firstRunLocation() {
-        if (!firstRun) return
-        useGps()
-    }
-
-    /** The end of the first-run questions (also when the position could not be found): the widget is offered. */
-    private fun firstRunPin() {
-        if (!firstRun) return
-        // without a city there is no weather and no prayer time: Tehran until the person chooses another
-        if (!Prefs.hasCity(this)) {
-            Prefs.setCity(this, "\u062A\u0647\u0631\u0627\u0646", 35.6892, 51.3890)
-            Prefs.setShowWeather(this, true)
-            checkWeather.isChecked = true
-            showExtras()
-            updateExtras(0L)
-            Toast.makeText(this, R.string.city_default_tehran, Toast.LENGTH_LONG).show()
-        }
-        firstRun = false
-        addWidget()
-    }
-
+    // ---------------------------------------------------------------- the city (chosen by the person, never asked at the start)
     private fun askCity() {
         val input = EditText(this)
         input.hint = getString(R.string.city_hint)
@@ -1122,7 +1119,6 @@ class MainActivity : Activity() {
         }
         if (providers.isEmpty()) {
             Toast.makeText(this, R.string.gps_off, Toast.LENGTH_LONG).show()
-            firstRunPin()
             return
         }
         Toast.makeText(this, R.string.gps_waiting, Toast.LENGTH_LONG).show()
@@ -1134,7 +1130,7 @@ class MainActivity : Activity() {
             done = true
             handler.removeCallbacksAndMessages(null)
             try { manager.removeUpdates(listener) } catch (e: Exception) { }
-            if (location == null) { Toast.makeText(this, R.string.gps_failed, Toast.LENGTH_LONG).show(); firstRunPin() }
+            if (location == null) Toast.makeText(this, R.string.gps_failed, Toast.LENGTH_LONG).show()
             else gotLocation(location)
         }
         listener = object : LocationListener {
@@ -1247,7 +1243,6 @@ class MainActivity : Activity() {
         checkWeather.isChecked = true
         showExtras()
         updateExtras(0L)
-        firstRunPin()
     }
 
     private fun copyIp() {
@@ -1264,7 +1259,7 @@ class MainActivity : Activity() {
             0xFFE0508F.toInt(), 0xFF1BA3B8.toInt(), 0xFFC99A00.toInt(), 0xFFE05A3A.toInt(),
         )
         val cards = ArrayList<View>()
-        for (pageId in intArrayOf(R.id.data_page, R.id.settings_page)) {
+        for (pageId in intArrayOf(R.id.home_page, R.id.calendar_page, R.id.tools_page, R.id.settings_page)) {
             val column = (findViewById<android.view.ViewGroup>(pageId)).getChildAt(0) as? android.view.ViewGroup ?: continue
             for (i in 0 until column.childCount) cards.add(column.getChildAt(i))
         }
@@ -1290,7 +1285,7 @@ class MainActivity : Activity() {
     private var updateButtonTint: android.content.res.ColorStateList? = null
     private var updateButtonRemembered = false
 
-    /** The line under the update button on the first page. [accent]: a new version (orange), else grey. */
+    /** The line under the update button in the settings. [accent]: a new version (orange), else grey. */
     private fun setUpdateNote(text: String, accent: Boolean) {
         findViewById<TextView>(R.id.update_note).apply {
             this.text = text
@@ -1300,9 +1295,9 @@ class MainActivity : Activity() {
         }
     }
 
-    /** The update button of the first page turns orange while a new version waits. */
+    /** The update button in the settings turns orange while a new version waits. */
     private fun markUpdateButton(on: Boolean) {
-        val button = findViewById<Button>(R.id.check_update_home)
+        val button = findViewById<Button>(R.id.check_update)
         if (!updateButtonRemembered) {   // the look the theme gave the button: without its tint it would be plain white
             updateButtonColors = button.textColors
             updateButtonTint = button.backgroundTintList
@@ -1368,13 +1363,13 @@ class MainActivity : Activity() {
                     if (pendingUpdate == null) setUpdateNote(getString(R.string.update_note_failed), false)
                 } else if (versionNewer(found.tag, mine)) {
                     pendingUpdate = Pair(found, mine)
-                    showUpdateBanner(found, mine)
+                    showUpdateDot(true)
                     markUpdateButton(true)
                     setUpdateNote(getString(R.string.update_note_new, found.tag.trimStart('v', 'V'), mine), true)
                     if (manual) showUpdateDialog(found, mine)
                 } else {
                     pendingUpdate = null
-                    findViewById<TextView>(R.id.update_banner).visibility = View.GONE
+                    showUpdateDot(false)
                     markUpdateButton(false)
                     setUpdateNote(getString(R.string.update_note_ok, mine), false)
                     if (manual) Toast.makeText(this, getString(R.string.update_none, mine), Toast.LENGTH_LONG).show()
@@ -1398,13 +1393,9 @@ class MainActivity : Activity() {
         return text
     }
 
-    /** A thin line at the top: "a new version is out". It never asks for anything; a tap opens the choices. */
-    private fun showUpdateBanner(latest: Latest, mine: String) {
-        findViewById<TextView>(R.id.update_banner).apply {
-            visibility = View.VISIBLE
-            text = getString(R.string.update_banner, latest.tag.trimStart('v', 'V'))
-            setOnClickListener { showUpdateDialog(latest, mine) }
-        }
+    /** A red dot on the settings menu (the three lines) while a new version is out. */
+    private fun showUpdateDot(on: Boolean) {
+        findViewById<View>(R.id.menu_dot).visibility = if (on) View.VISIBLE else View.GONE
     }
 
     private fun showUpdateDialog(latest: Latest, mine: String) {

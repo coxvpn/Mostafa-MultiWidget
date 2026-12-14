@@ -204,6 +204,9 @@ object Weather {
         )
     }
 
+    /** When the saved weather was fetched (0 when there is none). */
+    fun updatedAt(context: Context): Long = prefs(context).getLong("time", 0L)
+
     fun clear(context: Context) {
         prefs(context).edit().clear().apply()
     }

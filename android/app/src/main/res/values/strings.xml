@@ -325,4 +325,12 @@
     <string name="charge_card_now">⚡ Charging: from %1$s%% (now %2$s%%) since %3$s</string>
     <string name="charge_card_last">Last charge (%1$s): plugged at %2$s%% → pulled at %3$s%% (+%4$s%%) • %5$s</string>
     <string name="charge_card_none">No charge recorded yet; it appears here after the first charge</string>
+    <string name="tab_home">🏠\nHome</string>
+    <string name="tab_calendar">📅\nCalendar</string>
+    <string name="tab_tools">🧰\nTools</string>
+    <string name="card_weather">Weather</string>
+    <string name="weather_choose_city">No city chosen. Tap here to choose one.</string>
+    <string name="weather_loading">Loading the weather…</string>
+    <string name="hours_ago">%1$d h ago</string>
+    <string name="notice_updated">updated %1$s</string>
 </resources>

@@ -323,4 +323,12 @@
     <string name="charge_card_now">⚡ در حال شارژ: از %1$s٪ (الان %2$s٪) از ساعت %3$s</string>
     <string name="charge_card_last">آخرین شارژ (%1$s): وصل در %2$s٪ ← کشیده در %3$s٪ (+%4$s٪) • %5$s</string>
     <string name="charge_card_none">هنوز شارژی ثبت نشده؛ بعد از اولین شارژ اینجا می‌آید</string>
+    <string name="tab_home">🏠\nخانه</string>
+    <string name="tab_calendar">📅\nتقویم</string>
+    <string name="tab_tools">🧰\nابزارها</string>
+    <string name="card_weather">آب‌وهوا</string>
+    <string name="weather_choose_city">شهری انتخاب نشده. برای انتخاب شهر اینجا را بزنید.</string>
+    <string name="weather_loading">در حال دریافت آب‌وهوا…</string>
+    <string name="hours_ago">%1$d ساعت پیش</string>
+    <string name="notice_updated">به‌روزرسانی %1$s</string>
 </resources>
