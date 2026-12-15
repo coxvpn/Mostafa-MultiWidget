@@ -376,21 +376,24 @@ class SpeedService : Service() {
     }
 
     /**
-     * The minimized notification only: Persian words (date, city, prayer name) and the
-     * temperature number are a quarter bigger and bold, so they read at a glance.
+     * The minimized notification only: Persian words (date, city, prayer name) are half
+     * again as big and bold, and the temperature number a quarter bigger and bold.
+     * Persian needs the larger factor: One UI auto-fits the whole text smaller, and at
+     * 1.25 the Persian still read smaller than the Latin digits beside it.
      * Other numbers (dollar, speed) keep their size, so the lines still fit.
      * The expanded text is not touched.
      */
     private fun styleCollapsed(text: String): CharSequence {
         val styled = android.text.SpannableString(text)
         val patterns = listOf(
-            Regex("[\\u0600-\\u06FF\\u200C]+(?: [\\u0600-\\u06FF\\u200C]+)*"),
-            Regex("-?\\d+°C"),
+            // Persian script incl. Persian digits (\u06F0-\u06F9) and ZWNJ
+            Regex("[\\u0600-\\u06FF\\u200C]+(?: [\\u0600-\\u06FF\\u200C]+)*") to 1.5f,
+            Regex("-?\\d+°C") to 1.25f,
         )
-        for (pattern in patterns) {
+        for ((pattern, factor) in patterns) {
             for (match in pattern.findAll(text)) {
                 styled.setSpan(
-                    android.text.style.RelativeSizeSpan(1.25f),
+                    android.text.style.RelativeSizeSpan(factor),
                     match.range.first, match.range.last + 1,
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
                 )
