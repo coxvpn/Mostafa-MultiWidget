@@ -444,8 +444,9 @@ class SpeedService : Service() {
      * theme attribute resolved against the app theme and read black on a dark shade. Two lines of up to two items, in the same places as before: the
      * first and third items on the left, the second and fourth on the right (in Persian
      * that puts the date and the country on the right, the weather and the dollar on
-     * the left). The title row stands only while it has something to say: the speed
-     * while traffic moves, or the first line when the speed is off.
+     * the left). The title row's space is always reserved: while traffic moves it
+     * shows the speed, at zero it stays as an empty row of the same height, so the
+     * lines below never jump up and down as the speed comes and goes.
      */
     /**
      * Notification text colours from the system night mode, never the app theme.
@@ -477,6 +478,12 @@ class SpeedService : Service() {
             // the speed reads from the left; a Persian first line from the right
             val right = titleKey != "speed" && Prefs.language(this) == "fa"
             view.setInt(R.id.notif_title, "setGravity", (if (right) Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL)
+        } else {
+            // no speed right now: keep the row's height reserved (invisible, same
+            // 14sp) so the lines below stay put instead of jumping up and down
+            view.setViewVisibility(R.id.notif_title, View.INVISIBLE)
+            view.setTextViewText(R.id.notif_title, "0")
+            view.setTextViewTextSize(R.id.notif_title, TypedValue.COMPLEX_UNIT_SP, 14f)
         }
         val cells = listOf(R.id.notif_item_tl, R.id.notif_item_tr, R.id.notif_item_bl, R.id.notif_item_br)
         for ((index, cell) in cells.withIndex()) {
