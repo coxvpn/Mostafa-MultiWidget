@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The minimized status notification, in our own layout: One UI ignores the text-size
      spans of the standard template, so the Persian items and the temperature get their
-     fixed larger size here. Text colour follows the notification shade theme. -->
+     fixed larger size here. Text colour follows the system night mode (values / values-night), and the
+     large items auto-size down so a long Persian date fits its half with the year. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -17,8 +18,12 @@
         android:ellipsize="end"
         android:gravity="left|center_vertical"
         android:maxLines="1"
-        android:textColor="?android:attr/textColorPrimary"
-        android:textSize="15sp"
+        android:textColor="@color/notif_text"
+        android:textSize="16.5sp"
+        android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="12sp"
+        android:autoSizeMaxTextSize="16.5sp"
+        android:autoSizeStepGranularity="0.5sp"
         android:textStyle="bold"
         android:visibility="gone" />
 
@@ -38,8 +43,12 @@
             android:gravity="left|center_vertical"
             android:maxLines="1"
             android:paddingEnd="8dp"
-            android:textColor="?android:attr/textColorPrimary"
-            android:textSize="14sp" />
+            android:textColor="@color/notif_text"
+            android:textSize="16.5sp"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="12sp"
+            android:autoSizeMaxTextSize="16.5sp"
+            android:autoSizeStepGranularity="0.5sp" />
 
         <TextView
             android:id="@+id/notif_item_tr"
@@ -49,8 +58,12 @@
             android:ellipsize="end"
             android:gravity="left|center_vertical"
             android:maxLines="1"
-            android:textColor="?android:attr/textColorPrimary"
-            android:textSize="14sp" />
+            android:textColor="@color/notif_text"
+            android:textSize="16.5sp"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="12sp"
+            android:autoSizeMaxTextSize="16.5sp"
+            android:autoSizeStepGranularity="0.5sp" />
     </LinearLayout>
 
     <LinearLayout
@@ -69,8 +82,12 @@
             android:gravity="left|center_vertical"
             android:maxLines="1"
             android:paddingEnd="8dp"
-            android:textColor="?android:attr/textColorPrimary"
-            android:textSize="14sp" />
+            android:textColor="@color/notif_text"
+            android:textSize="16.5sp"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="12sp"
+            android:autoSizeMaxTextSize="16.5sp"
+            android:autoSizeStepGranularity="0.5sp" />
 
         <TextView
             android:id="@+id/notif_item_br"
@@ -80,7 +97,11 @@
             android:ellipsize="end"
             android:gravity="left|center_vertical"
             android:maxLines="1"
-            android:textColor="?android:attr/textColorPrimary"
-            android:textSize="14sp" />
+            android:textColor="@color/notif_text"
+            android:textSize="16.5sp"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="12sp"
+            android:autoSizeMaxTextSize="16.5sp"
+            android:autoSizeStepGranularity="0.5sp" />
     </LinearLayout>
 </LinearLayout>

@@ -22,4 +22,6 @@
     <color name="aqi_awful">#8E24AA</color>
     <color name="aqi_hazard">#6D1B2B</color>
     <color name="widget_panel">#D6E0F2</color>
+    <color name="notif_text">#111111</color>
+    <color name="notif_dim">#4A4A4A</color>
 </resources>

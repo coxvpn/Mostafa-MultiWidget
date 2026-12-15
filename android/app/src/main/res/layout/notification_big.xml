@@ -14,7 +14,7 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="?android:attr/textColorPrimary"
+        android:textColor="@color/notif_text"
         android:textSize="16sp"
         android:textStyle="bold" />
 
@@ -23,6 +23,6 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:lineSpacingMultiplier="1.2"
-        android:textColor="?android:attr/textColorSecondary"
+        android:textColor="@color/notif_dim"
         android:textSize="15sp" />
 </LinearLayout>

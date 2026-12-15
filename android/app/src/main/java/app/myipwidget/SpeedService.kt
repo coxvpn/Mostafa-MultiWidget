@@ -395,22 +395,35 @@ class SpeedService : Service() {
      * The minimized notification in our own layout (notification_collapsed.xml): One UI
      * ignores the text-size spans of the standard template — at 1.25 and at 1.5 the
      * Persian still read smaller than the digits beside it — so the sizes are fixed
-     * here instead: Persian items and the temperature 17.5sp bold, the dollar and the
-     * country 14sp. Two lines of up to two items, in the same places as before: the
+     * here instead: Persian items and the temperature 16.5sp bold (auto-sizing down
+     * to 12sp so a long date fits its half with the year), the dollar and the
+     * country 14sp. Text colour is set from the system night mode, because the
+     * theme attribute resolved against the app theme and read black on a dark shade. Two lines of up to two items, in the same places as before: the
      * first and third items on the left, the second and fourth on the right (in Persian
      * that puts the date and the country on the right, the weather and the dollar on
      * the left). The title row stands only while it has something to say: the speed
      * while traffic moves, or the first line when the speed is off.
      */
+    /** Notification text colours from the system night mode, never the app theme. */
+    private fun notifColors(): Pair<Int, Int> {
+        val night = resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        return if (night) 0xFFFFFFFF.toInt() to 0xFFC9C9C9.toInt()
+        else 0xFF111111.toInt() to 0xFF4A4A4A.toInt()
+    }
+
     private fun collapsedView(title: String, titleKey: String, items: List<Pair<String, String>>): RemoteViews {
         val view = RemoteViews(packageName, R.layout.notification_collapsed)
+        val (textColor, _) = notifColors()
         if (title.isNotBlank()) {
             view.setViewVisibility(R.id.notif_title, View.VISIBLE)
             view.setTextViewText(R.id.notif_title, bold(title))
-            view.setTextViewTextSize(
-                R.id.notif_title, TypedValue.COMPLEX_UNIT_SP,
-                if (largeItem(titleKey)) 17.5f else 15f,
-            )
+            view.setTextColor(R.id.notif_title, textColor)
+            // a large title keeps the layout's auto-size; setting a size would switch it off
+            if (!largeItem(titleKey)) {
+                view.setTextViewTextSize(R.id.notif_title, TypedValue.COMPLEX_UNIT_SP, 15f)
+            }
             // the speed reads from the left; a Persian first line from the right
             val right = titleKey != "speed" && Prefs.language(this) == "fa"
             view.setInt(R.id.notif_title, "setGravity", (if (right) Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL)
@@ -423,7 +436,9 @@ class SpeedService : Service() {
             } else {
                 val large = largeItem(item.first)
                 view.setTextViewText(cell, if (large) bold(item.second) else item.second)
-                view.setTextViewTextSize(cell, TypedValue.COMPLEX_UNIT_SP, if (large) 17.5f else 14f)
+                view.setTextColor(cell, textColor)
+                // large items keep the layout's 16.5sp auto-size so the date fits whole
+                if (!large) view.setTextViewTextSize(cell, TypedValue.COMPLEX_UNIT_SP, 14f)
             }
         }
         if (items.size <= 2) view.setViewVisibility(R.id.notif_row2, View.GONE)
@@ -439,6 +454,9 @@ class SpeedService : Service() {
      */
     private fun bigView(bigTitle: String, expanded: String): RemoteViews {
         val view = RemoteViews(packageName, R.layout.notification_big)
+        val (textColor, dimColor) = notifColors()
+        view.setTextColor(R.id.notif_big_title, textColor)
+        view.setTextColor(R.id.notif_big_body, dimColor)
         view.setTextViewText(R.id.notif_big_title, bigTitle)
         val styled = android.text.SpannableString(expanded)
         val at = if (datePersian.isEmpty()) -1 else expanded.indexOf(datePersian)
