@@ -22,6 +22,10 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.text.format.Formatter
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.RemoteViews
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -375,36 +379,76 @@ class SpeedService : Service() {
         return FSI + text + PDI
     }
 
+    /** The items that stand large and bold in the minimized notification: the Persian
+     *  date, the weather with its city, and the prayer call. The rest stay normal size. */
+    private fun largeItem(key: String): Boolean = key == "temp" || key == "date" || key == "prayer"
+
+    private fun bold(text: String): CharSequence =
+        android.text.SpannableString(text).apply {
+            setSpan(
+                android.text.style.StyleSpan(Typeface.BOLD),
+                0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+        }
+
     /**
-     * The minimized notification only: Persian words (date, city, prayer name) are half
-     * again as big and bold, and the temperature number a quarter bigger and bold.
-     * Persian needs the larger factor: One UI auto-fits the whole text smaller, and at
-     * 1.25 the Persian still read smaller than the Latin digits beside it.
-     * Other numbers (dollar, speed) keep their size, so the lines still fit.
-     * The expanded text is not touched.
+     * The minimized notification in our own layout (notification_collapsed.xml): One UI
+     * ignores the text-size spans of the standard template — at 1.25 and at 1.5 the
+     * Persian still read smaller than the digits beside it — so the sizes are fixed
+     * here instead: Persian items and the temperature 17.5sp bold, the dollar and the
+     * country 14sp. Two lines of up to two items, in the same places as before: the
+     * first and third items on the left, the second and fourth on the right (in Persian
+     * that puts the date and the country on the right, the weather and the dollar on
+     * the left). The title row stands only while it has something to say: the speed
+     * while traffic moves, or the first line when the speed is off.
      */
-    private fun styleCollapsed(text: String): CharSequence {
-        val styled = android.text.SpannableString(text)
-        val patterns = listOf(
-            // Persian script incl. Persian digits (\u06F0-\u06F9) and ZWNJ
-            Regex("[\\u0600-\\u06FF\\u200C]+(?: [\\u0600-\\u06FF\\u200C]+)*") to 1.5f,
-            Regex("-?\\d+°C") to 1.25f,
-        )
-        for ((pattern, factor) in patterns) {
-            for (match in pattern.findAll(text)) {
-                styled.setSpan(
-                    android.text.style.RelativeSizeSpan(factor),
-                    match.range.first, match.range.last + 1,
-                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                )
-                styled.setSpan(
-                    android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
-                    match.range.first, match.range.last + 1,
-                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                )
+    private fun collapsedView(title: String, titleKey: String, items: List<Pair<String, String>>): RemoteViews {
+        val view = RemoteViews(packageName, R.layout.notification_collapsed)
+        if (title.isNotBlank()) {
+            view.setViewVisibility(R.id.notif_title, View.VISIBLE)
+            view.setTextViewText(R.id.notif_title, bold(title))
+            view.setTextViewTextSize(
+                R.id.notif_title, TypedValue.COMPLEX_UNIT_SP,
+                if (largeItem(titleKey)) 17.5f else 15f,
+            )
+            // the speed reads from the left; a Persian first line from the right
+            val right = titleKey != "speed" && Prefs.language(this) == "fa"
+            view.setInt(R.id.notif_title, "setGravity", (if (right) Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL)
+        }
+        val cells = listOf(R.id.notif_item_tl, R.id.notif_item_tr, R.id.notif_item_bl, R.id.notif_item_br)
+        for ((index, cell) in cells.withIndex()) {
+            val item = items.getOrNull(index)
+            if (item == null) {
+                view.setViewVisibility(cell, View.GONE)
+            } else {
+                val large = largeItem(item.first)
+                view.setTextViewText(cell, if (large) bold(item.second) else item.second)
+                view.setTextViewTextSize(cell, TypedValue.COMPLEX_UNIT_SP, if (large) 17.5f else 14f)
             }
         }
-        return styled
+        if (items.size <= 2) view.setViewVisibility(R.id.notif_row2, View.GONE)
+        if (items.isEmpty()) view.setViewVisibility(R.id.notif_row1, View.GONE)
+        return view
+    }
+
+    /**
+     * The expanded notification: the same title and lines the BigText style showed.
+     * It needs its own layout because a custom collapsed view takes the place of the
+     * standard style; the Persian date keeps its larger, bold span, which our own
+     * TextView honours even though the standard template did not.
+     */
+    private fun bigView(bigTitle: String, expanded: String): RemoteViews {
+        val view = RemoteViews(packageName, R.layout.notification_big)
+        view.setTextViewText(R.id.notif_big_title, bigTitle)
+        val styled = android.text.SpannableString(expanded)
+        val at = if (datePersian.isEmpty()) -1 else expanded.indexOf(datePersian)
+        if (at >= 0) {
+            val end = at + datePersian.length
+            styled.setSpan(android.text.style.RelativeSizeSpan(1.25f), at, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            styled.setSpan(android.text.style.StyleSpan(Typeface.BOLD), at, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        view.setTextViewText(R.id.notif_big_body, styled)
+        return view
     }
 
     /**
@@ -431,11 +475,12 @@ class SpeedService : Service() {
             else -> longOf(key)
         }
         val longs = keys.map { it to longOf(it) }.filter { it.second.isNotEmpty() }
-        val shorts = keys.map { shortOf(it) }.filter { it.isNotEmpty() }
+        val shorts = keys.map { it to shortOf(it) }.filter { it.second.isNotEmpty() }
 
         val title: String
+        val titleKey: String
         val bigTitle: String
-        val collapsedParts: List<String>
+        val collapsedParts: List<Pair<String, String>>
         val expandedLines: List<String>
         if (speedOn) {
             // download and upload added together: one number
@@ -451,6 +496,7 @@ class SpeedService : Service() {
             // (a figure space keeps its height), so nothing moves when the download starts or stops
             title = if (down + up < MIN_SPEED) "\u2007"
             else "\u2193\u2191 " + number.substringBefore(' ').padStart(5, '\u2007') + " " + number.substringAfter(' ')
+            titleKey = "speed"
             bigTitle = title
             collapsedParts = shorts
             expandedLines = longs.map { it.second }
@@ -458,11 +504,13 @@ class SpeedService : Service() {
             // no speed: the first line takes the title
             val first = longs.first().first
             title = shortOf(first).ifEmpty { longs.first().second }
+            titleKey = first
             bigTitle = longs.first().second
             collapsedParts = shorts.drop(if (shortOf(first).isEmpty()) 0 else 1)
             expandedLines = longs.drop(1).map { it.second }
         } else {
             title = getString(R.string.app_name)
+            titleKey = "app"
             bigTitle = title
             collapsedParts = emptyList()
             expandedLines = emptyList()
@@ -475,8 +523,11 @@ class SpeedService : Service() {
             val plain = text.filter { it != '\u2068' && it != '\u2069' && it != '\u200E' }
             return if (plain.length <= max) text else "\u2068" + plain.take(max - 1).trimEnd() + "\u2026\u2069"
         }
-        val collapsed = (collapsedParts + (if (merged) listOf(flagLine) else emptyList())).filter { it.isNotEmpty() }
-            .take(4).map { fit(it, 24) }
+        val collapsedItems = (collapsedParts + (if (merged) listOf("flag" to flagLine) else emptyList()))
+            .filter { it.second.isNotEmpty() }
+            .take(4).map { it.first to fit(it.second, 24) }
+        // the same two lines as plain text, for accessibility and anywhere the custom view is not shown
+        val collapsed = collapsedItems.map { it.second }
             .chunked(2).joinToString("\n") { it.joinToString("\u2003\u2003") }
         val expanded = (expandedLines + (if (merged) listOf(flagLine) else emptyList())).filter { it.isNotEmpty() }.joinToString("\n")
 
@@ -487,7 +538,10 @@ class SpeedService : Service() {
                 else if (merged) textIcon(codeCached())
                 else Icon.createWithResource(this, R.drawable.ic_stat),
             )
-            .setContentTitle(styleCollapsed(title))
+            .setContentTitle(title)
+            .setCustomContentView(collapsedView(title, titleKey, collapsedItems))
+            .setCustomHeadsUpContentView(collapsedView(title, titleKey, collapsedItems))
+            .setStyle(Notification.DecoratedCustomViewStyle())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -496,15 +550,8 @@ class SpeedService : Service() {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(open())
         if (expanded.isNotEmpty()) {
-            builder.setContentText(styleCollapsed(collapsed))
-            val styled = android.text.SpannableString(expanded)
-            val at = if (datePersian.isEmpty()) -1 else expanded.indexOf(datePersian)
-            if (at >= 0) {
-                val end = at + datePersian.length
-                styled.setSpan(android.text.style.RelativeSizeSpan(1.25f), at, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                styled.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), at, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            builder.setStyle(Notification.BigTextStyle().setBigContentTitle(bigTitle).bigText(styled))
+            builder.setContentText(collapsed)
+            builder.setCustomBigContentView(bigView(bigTitle, expanded))
         }
         return builder.build()
     }
