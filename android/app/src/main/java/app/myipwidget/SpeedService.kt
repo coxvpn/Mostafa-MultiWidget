@@ -376,6 +376,35 @@ class SpeedService : Service() {
     }
 
     /**
+     * The minimized notification only: Persian words (date, city, prayer name) and the
+     * temperature number are a quarter bigger and bold, so they read at a glance.
+     * Other numbers (dollar, speed) keep their size, so the lines still fit.
+     * The expanded text is not touched.
+     */
+    private fun styleCollapsed(text: String): CharSequence {
+        val styled = android.text.SpannableString(text)
+        val patterns = listOf(
+            Regex("[\\u0600-\\u06FF\\u200C]+(?: [\\u0600-\\u06FF\\u200C]+)*"),
+            Regex("-?\\d+°C"),
+        )
+        for (pattern in patterns) {
+            for (match in pattern.findAll(text)) {
+                styled.setSpan(
+                    android.text.style.RelativeSizeSpan(1.25f),
+                    match.range.first, match.range.last + 1,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+                styled.setSpan(
+                    android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                    match.range.first, match.range.last + 1,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
+        }
+        return styled
+    }
+
+    /**
      * The main notification. The speed (when on) is alone in the title, so it stays at the left edge;
      * the prayer call, weather and rate are in the text under it. Nothing sits beside a changing number.
      */
@@ -455,7 +484,7 @@ class SpeedService : Service() {
                 else if (merged) textIcon(codeCached())
                 else Icon.createWithResource(this, R.drawable.ic_stat),
             )
-            .setContentTitle(title)
+            .setContentTitle(styleCollapsed(title))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -464,7 +493,7 @@ class SpeedService : Service() {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(open())
         if (expanded.isNotEmpty()) {
-            builder.setContentText(collapsed)
+            builder.setContentText(styleCollapsed(collapsed))
             val styled = android.text.SpannableString(expanded)
             val at = if (datePersian.isEmpty()) -1 else expanded.indexOf(datePersian)
             if (at >= 0) {
