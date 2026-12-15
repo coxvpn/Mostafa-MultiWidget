@@ -508,22 +508,38 @@ class SpeedService : Service() {
      * The expanded notification: the same title and lines the BigText style showed.
      * It needs its own layout because a custom collapsed view takes the place of the
      * standard style; the Persian date keeps its larger, bold span, which our own
-     * TextView honours even though the standard template did not.
+     * TextView honours even though the standard template did not. Each body line is
+     * its own single-line auto-sizing TextView, so the long date line (Persian and
+     * Gregorian together) shrinks a little to fit whole instead of wrapping the
+     * Gregorian day onto a line of its own.
      */
     private fun bigView(bigTitle: String, expanded: String): RemoteViews {
         val view = RemoteViews(packageName, R.layout.notification_big)
         val (textColor, dimColor) = notifColors()
         view.setTextColor(R.id.notif_big_title, textColor)
-        view.setTextColor(R.id.notif_big_body, dimColor)
         view.setTextViewText(R.id.notif_big_title, bigTitle)
-        val styled = android.text.SpannableString(expanded)
-        val at = if (datePersian.isEmpty()) -1 else expanded.indexOf(datePersian)
-        if (at >= 0) {
-            val end = at + datePersian.length
-            styled.setSpan(android.text.style.RelativeSizeSpan(1.25f), at, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            styled.setSpan(android.text.style.StyleSpan(Typeface.BOLD), at, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val cells = listOf(
+            R.id.notif_big_line1, R.id.notif_big_line2, R.id.notif_big_line3, R.id.notif_big_line4,
+            R.id.notif_big_line5, R.id.notif_big_line6, R.id.notif_big_line7, R.id.notif_big_line8,
+        )
+        val lines = expanded.split("\n").filter { it.isNotEmpty() }
+        for ((index, cell) in cells.withIndex()) {
+            val line = lines.getOrNull(index)
+            if (line == null) {
+                view.setViewVisibility(cell, View.GONE)
+            } else {
+                view.setViewVisibility(cell, View.VISIBLE)
+                view.setTextColor(cell, dimColor)
+                val styled = android.text.SpannableString(line)
+                val at = if (datePersian.isEmpty()) -1 else line.indexOf(datePersian)
+                if (at >= 0) {
+                    val end = at + datePersian.length
+                    styled.setSpan(android.text.style.RelativeSizeSpan(1.25f), at, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    styled.setSpan(android.text.style.StyleSpan(Typeface.BOLD), at, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                view.setTextViewText(cell, styled)
+            }
         }
-        view.setTextViewText(R.id.notif_big_body, styled)
         return view
     }
 
