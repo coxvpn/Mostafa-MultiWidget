@@ -324,7 +324,9 @@ class SpeedService : Service() {
         val flagOn = Prefs.showFlagNotice(this)
         if (hasMain()) {
             manager.notify(ID_MAIN, buildMain())
-            if (flagOn && !mergeFlag()) {
+            // no separate flag notification while the country is unknown
+            // ("Unknown location" in the main notification is enough)
+            if (flagOn && !mergeFlag() && countryKnown()) {
                 val key = describeCached().let { it.flag + it.title + it.ip + it.detail } + codeCached()
                 if (key != flagShown) {
                     flagShown = key
@@ -345,6 +347,10 @@ class SpeedService : Service() {
     /** One status-bar icon instead of two: the country code (US) and the speed share the app's small icon, and the flag lines join the main notification. */
     private fun mergeFlag(): Boolean = Prefs.showFlagNotice(this) && codeCached().isNotEmpty()
 
+
+    /** True only when a country is actually known; empty while checking or unknown. */
+    private fun countryKnown(): Boolean =
+        !IpLookup.isOffline(this) && IpLookup.load(this)?.country?.isNotEmpty() == true
 
     private fun describeCached(): Display = IpLookup.cachedDisplay(this)
 
@@ -428,12 +434,13 @@ class SpeedService : Service() {
         }
 
     /**
-     * The minimized notification in our own layout (notification_collapsed.xml): One UI
+     * The minimized notification in our own layout (notification_collapsed_compact.xml): One UI
      * ignores the text-size spans of the standard template — at 1.25 and at 1.5 the
      * Persian still read smaller than the digits beside it — so the sizes are fixed
-     * here instead: Persian items and the temperature 16.5sp bold (auto-sizing down
-     * to 12sp so a long date fits its half with the year), the dollar and the
-     * country 14sp. Text colour is set from the system night mode, because the
+     * here instead: Persian items and the temperature 15sp bold (auto-sizing down
+     * to 11sp so a long date fits its half with the year), the speed 14sp, the
+     * dollar and the country 13sp — the same sizes whether the speed row
+     * stands or not, so the text never jumps small and large. Text colour is set from the system night mode, because the
      * theme attribute resolved against the app theme and read black on a dark shade. Two lines of up to two items, in the same places as before: the
      * first and third items on the left, the second and fourth on the right (in Persian
      * that puts the date and the country on the right, the weather and the dollar on
@@ -455,13 +462,9 @@ class SpeedService : Service() {
     }
 
     private fun collapsedView(title: String, titleKey: String, items: List<Pair<String, String>>): RemoteViews {
-        // with a title row (the speed) three rows must fit the collapsed height:
-        // the compact layout keeps every row whole instead of half-cutting the last
-        val view = RemoteViews(
-            packageName,
-            if (title.isBlank()) R.layout.notification_collapsed
-            else R.layout.notification_collapsed_compact,
-        )
+        // always the compact layout, speed row or not: the text size never
+        // jumps between small and large as traffic starts and stops
+        val view = RemoteViews(packageName, R.layout.notification_collapsed_compact)
         val (textColor, _) = notifColors()
         if (title.isNotBlank()) {
             view.setViewVisibility(R.id.notif_title, View.VISIBLE)
@@ -485,10 +488,8 @@ class SpeedService : Service() {
                 view.setTextViewText(cell, if (large) bold(item.second) else item.second)
                 view.setTextColor(cell, textColor)
                 // large items keep the layout's auto-size so the date fits whole;
-                // normal items step down a little when a title row stands above them
-                if (!large) view.setTextViewTextSize(
-                    cell, TypedValue.COMPLEX_UNIT_SP, if (title.isBlank()) 14f else 13f,
-                )
+                // normal items are always 13sp, with or without the speed row
+                if (!large) view.setTextViewTextSize(cell, TypedValue.COMPLEX_UNIT_SP, 13f)
             }
         }
         if (items.size <= 2) view.setViewVisibility(R.id.notif_row2, View.GONE)
