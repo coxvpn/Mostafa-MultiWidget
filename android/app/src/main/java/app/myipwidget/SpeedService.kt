@@ -80,6 +80,22 @@ class SpeedService : Service() {
     }
     private var batteryWatched = false
 
+    /**
+     * The lock screen can show the notification with the other shade background
+     * first (light card on a dark phone or the reverse), so the text colour picked
+     * at the last tick read unreadable until the next tick redrew it seconds
+     * later. Repost at once when the screen comes on, the phone is unlocked, or
+     * the configuration (night mode) changes, so the colour is right immediately.
+     * These broadcasts only arrive while the screen is already on or the user is
+     * already interacting, so there is no extra wake-up or battery cost.
+     */
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (::handler.isInitialized) handler.post { try { render() } catch (e: Exception) { } }
+        }
+    }
+    private var screenWatched = false
+
     private val tick = object : Runnable {
         override fun run() {
             if (!running) return
@@ -161,6 +177,16 @@ class SpeedService : Service() {
                     batteryWatched = true
                 } catch (e: Exception) { }
             }
+            if (!screenWatched) {
+                try {
+                    registerReceiver(screenReceiver, android.content.IntentFilter().apply {
+                        addAction(Intent.ACTION_SCREEN_ON)
+                        addAction(Intent.ACTION_USER_PRESENT)
+                        addAction(Intent.ACTION_CONFIGURATION_CHANGED)
+                    })
+                    screenWatched = true
+                } catch (e: Exception) { }
+            }
             lastRx = -1L
             handler.post { IpWidget.refresh(applicationContext) }   // make sure the IP / flag are current
             handler.post(tick)
@@ -179,6 +205,10 @@ class SpeedService : Service() {
             try { unregisterReceiver(batteryReceiver) } catch (e: Exception) { }
             batteryWatched = false
         }
+        if (screenWatched) {
+            try { unregisterReceiver(screenReceiver) } catch (e: Exception) { }
+            screenWatched = false
+        }
         handler.removeCallbacksAndMessages(null)
         thread.quitSafely()
         getSystemService(NotificationManager::class.java).cancel(ID_FLAG)
@@ -186,6 +216,12 @@ class SpeedService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // night mode flipped: redraw now with the new text colour, not at the next tick
+        if (::handler.isInitialized) handler.post { try { render() } catch (e: Exception) { } }
+    }
 
     // ------------------------------------------------------------------ foreground
     private fun enterForeground() {
@@ -404,9 +440,14 @@ class SpeedService : Service() {
      * the left). The title row stands only while it has something to say: the speed
      * while traffic moves, or the first line when the speed is off.
      */
-    /** Notification text colours from the system night mode, never the app theme. */
+    /**
+     * Notification text colours from the system night mode, never the app theme.
+     * Read fresh from the application context on every build: this service's own
+     * resources can lag behind a night-mode or lock-screen change, which left
+     * the first lock-screen drawing with the wrong colour until the next tick.
+     */
     private fun notifColors(): Pair<Int, Int> {
-        val night = resources.configuration.uiMode and
+        val night = applicationContext.resources.configuration.uiMode and
             android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         return if (night) 0xFFFFFFFF.toInt() to 0xFFC9C9C9.toInt()
@@ -414,7 +455,13 @@ class SpeedService : Service() {
     }
 
     private fun collapsedView(title: String, titleKey: String, items: List<Pair<String, String>>): RemoteViews {
-        val view = RemoteViews(packageName, R.layout.notification_collapsed)
+        // with a title row (the speed) three rows must fit the collapsed height:
+        // the compact layout keeps every row whole instead of half-cutting the last
+        val view = RemoteViews(
+            packageName,
+            if (title.isBlank()) R.layout.notification_collapsed
+            else R.layout.notification_collapsed_compact,
+        )
         val (textColor, _) = notifColors()
         if (title.isNotBlank()) {
             view.setViewVisibility(R.id.notif_title, View.VISIBLE)
@@ -422,7 +469,7 @@ class SpeedService : Service() {
             view.setTextColor(R.id.notif_title, textColor)
             // a large title keeps the layout's auto-size; setting a size would switch it off
             if (!largeItem(titleKey)) {
-                view.setTextViewTextSize(R.id.notif_title, TypedValue.COMPLEX_UNIT_SP, 15f)
+                view.setTextViewTextSize(R.id.notif_title, TypedValue.COMPLEX_UNIT_SP, 14f)
             }
             // the speed reads from the left; a Persian first line from the right
             val right = titleKey != "speed" && Prefs.language(this) == "fa"
@@ -437,8 +484,11 @@ class SpeedService : Service() {
                 val large = largeItem(item.first)
                 view.setTextViewText(cell, if (large) bold(item.second) else item.second)
                 view.setTextColor(cell, textColor)
-                // large items keep the layout's 16.5sp auto-size so the date fits whole
-                if (!large) view.setTextViewTextSize(cell, TypedValue.COMPLEX_UNIT_SP, 14f)
+                // large items keep the layout's auto-size so the date fits whole;
+                // normal items step down a little when a title row stands above them
+                if (!large) view.setTextViewTextSize(
+                    cell, TypedValue.COMPLEX_UNIT_SP, if (title.isBlank()) 14f else 13f,
+                )
             }
         }
         if (items.size <= 2) view.setViewVisibility(R.id.notif_row2, View.GONE)

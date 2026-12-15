@@ -8,8 +8,8 @@
     android:layout_height="wrap_content"
     android:layoutDirection="ltr"
     android:orientation="vertical"
-    android:paddingTop="1dp"
-    android:paddingBottom="1dp">
+    android:paddingTop="0dp"
+    android:paddingBottom="0dp">
 
     <TextView
         android:id="@+id/notif_title"
@@ -17,7 +17,8 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:gravity="left|center_vertical"
-        android:maxLines="1"
+        android:includeFontPadding="false"
+            android:maxLines="1"
         android:textColor="@color/notif_text"
         android:textSize="16.5sp"
         android:autoSizeTextType="uniform"
@@ -41,6 +42,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:gravity="left|center_vertical"
+        android:includeFontPadding="false"
             android:maxLines="1"
             android:paddingEnd="8dp"
             android:textColor="@color/notif_text"
@@ -57,6 +59,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:gravity="left|center_vertical"
+        android:includeFontPadding="false"
             android:maxLines="1"
             android:textColor="@color/notif_text"
             android:textSize="16.5sp"
@@ -80,6 +83,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:gravity="left|center_vertical"
+        android:includeFontPadding="false"
             android:maxLines="1"
             android:paddingEnd="8dp"
             android:textColor="@color/notif_text"
@@ -96,6 +100,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:gravity="left|center_vertical"
+        android:includeFontPadding="false"
             android:maxLines="1"
             android:textColor="@color/notif_text"
             android:textSize="16.5sp"

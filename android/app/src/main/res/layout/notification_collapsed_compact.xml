@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The minimized status notification with a title row above the two item lines
+     (the speed while traffic moves): three rows in the collapsed height, so the
+     sizes step down a little — Persian items and the temperature 15sp bold
+     auto-sizing down so a long date still fits whole, the dollar and the country
+     13sp — and no row is half-cut at the bottom. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layoutDirection="ltr"
+    android:orientation="vertical"
+    android:paddingTop="0dp"
+    android:paddingBottom="0dp">
+
+    <TextView
+        android:id="@+id/notif_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:gravity="left|center_vertical"
+        android:includeFontPadding="false"
+            android:maxLines="1"
+        android:textColor="@color/notif_text"
+        android:textSize="15sp"
+        android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="11sp"
+        android:autoSizeMaxTextSize="15sp"
+        android:autoSizeStepGranularity="0.5sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/notif_row1"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/notif_item_tl"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="left|center_vertical"
+        android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingEnd="8dp"
+            android:textColor="@color/notif_text"
+            android:textSize="15sp"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="11sp"
+            android:autoSizeMaxTextSize="15sp"
+            android:autoSizeStepGranularity="0.5sp" />
+
+        <TextView
+            android:id="@+id/notif_item_tr"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="left|center_vertical"
+        android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="@color/notif_text"
+            android:textSize="15sp"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="11sp"
+            android:autoSizeMaxTextSize="15sp"
+            android:autoSizeStepGranularity="0.5sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/notif_row2"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/notif_item_bl"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="left|center_vertical"
+        android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingEnd="8dp"
+            android:textColor="@color/notif_text"
+            android:textSize="15sp"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="11sp"
+            android:autoSizeMaxTextSize="15sp"
+            android:autoSizeStepGranularity="0.5sp" />
+
+        <TextView
+            android:id="@+id/notif_item_br"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="left|center_vertical"
+        android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="@color/notif_text"
+            android:textSize="15sp"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="11sp"
+            android:autoSizeMaxTextSize="15sp"
+            android:autoSizeStepGranularity="0.5sp" />
+    </LinearLayout>
+</LinearLayout>
