@@ -44,7 +44,8 @@ object Occasions {
         } catch (e: Exception) {
             // no Islamic calendar: only the Persian dates
         }
-        if (pm == 9 && pd == 30) return Occasion("شب یلدا", false)
+        // Yalda night: a celebration, but when it falls on a Friday it is a day off too
+        if (pm == 9 && pd == 30) return Occasion("شب یلدا", now.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY)
         if (now.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY) return Occasion("جمعه", true)
         return null
     }

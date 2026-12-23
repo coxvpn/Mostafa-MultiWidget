@@ -24,19 +24,50 @@ object ChargeLog {
 
     private fun prefs(context: Context) = context.getSharedPreferences("charge_log", Context.MODE_PRIVATE)
 
+    /**
+     * The saved records, keeping every record that is still readable: one corrupt
+     * record is skipped, it must not crash the history or throw the rest away.
+     * If the whole text is unreadable it is kept aside under "log_corrupt" instead
+     * of being silently overwritten by the next write.
+     */
     private fun read(context: Context): MutableList<JSONObject> {
-        return try {
-            val array = JSONArray(prefs(context).getString("log", "[]") ?: "[]")
-            (0 until array.length()).map { array.getJSONObject(it) }.toMutableList()
+        val raw = prefs(context).getString("log", "[]") ?: "[]"
+        val array = try {
+            JSONArray(raw)
         } catch (e: Exception) {
-            mutableListOf()
+            try {
+                if (raw.isNotEmpty() && raw != "[]" && !prefs(context).contains("log_corrupt")) {
+                    prefs(context).edit().putString("log_corrupt", raw).commit()
+                }
+            } catch (e2: Exception) { }
+            return mutableListOf()
         }
+        val out = ArrayList<JSONObject>()
+        for (i in 0 until array.length()) {
+            val record = array.optJSONObject(i) ?: continue
+            if (valid(record)) out.add(record)
+        }
+        return out
+    }
+
+    /** A record is usable only with a real start time and levels inside 0..100. */
+    private fun valid(record: JSONObject): Boolean {
+        val start = record.optLong("s", 0L)
+        if (start <= 0L) return false
+        if (!record.has("f") || !record.has("t")) return false
+        val from = record.optInt("f", -1)
+        val to = record.optInt("t", -1)
+        if (from !in 0..100 || to !in 0..100) return false
+        if (record.optLong("e", 0L) < 0L) return false
+        return true
     }
 
     private fun write(context: Context, list: List<JSONObject>) {
         val array = JSONArray()
         list.forEach { array.put(it) }
-        prefs(context).edit().putString("log", array.toString()).apply()
+        // commit, not apply: this often runs in a broadcast receiver whose process
+        // may be killed right after, and the record must not be lost
+        prefs(context).edit().putString("log", array.toString()).commit()
     }
 
     /** The level (percent) and the plug type of the battery, from [intent] or, when it has none, from the current state. */
@@ -44,16 +75,17 @@ object ChargeLog {
         val b = intent?.takeIf { it.hasExtra(BatteryManager.EXTRA_LEVEL) }
             ?: context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null
         val scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-        val level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / scale
-        if (level < 0) return null
+        val rawLevel = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        if (rawLevel < 0) return null
+        val level = (rawLevel * 100 / scale).coerceIn(0, 100)
         return Pair(level, b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0))
     }
 
     private fun activeIndex(list: List<JSONObject>): Int = list.indexOfLast { it.optLong("e", 0L) == 0L }
 
     private fun complete(record: JSONObject, level: Int, time: Long) {
-        val start = record.getLong("s")
-        record.put("e", maxOf(time, start, 1L)).put("t", level)
+        val start = record.optLong("s", 1L)
+        record.put("e", maxOf(time, start, 1L)).put("t", level.coerceIn(0, 100))
     }
 
     private fun begin(list: MutableList<JSONObject>, level: Int, plugged: Int, now: Long) {
@@ -70,13 +102,13 @@ object ChargeLog {
         val i = activeIndex(list)
         if (i >= 0) {
             val open = list[i]
-            if (now - open.getLong("s") < DUPLICATE_MS) {   // the same plug-in seen twice: nothing new
+            if (now - open.optLong("s", 0L) < DUPLICATE_MS) {   // the same plug-in seen twice: nothing new
                 open.put("t", level).put("u", now)
                 write(context, list)
                 return
             }
             // the unplug was missed (phone off, app stopped): close that record with the last thing that was seen
-            complete(open, open.getInt("t"), open.optLong("u", open.getLong("s")))
+            complete(open, open.optInt("t", level), open.optLong("u", open.optLong("s", now)))
         }
         begin(list, level, if (plugged != 0) plugged else BatteryManager.BATTERY_PLUGGED_AC, now)
         write(context, list)
@@ -88,7 +120,7 @@ object ChargeLog {
         val list = read(context)
         val i = activeIndex(list)
         if (i < 0) return   // nothing was recorded as charging: no incomplete record is made
-        val level = battery(context, null)?.first ?: list[i].getInt("t")
+        val level = battery(context, null)?.first ?: list[i].optInt("t", 0)
         complete(list[i], level, System.currentTimeMillis())
         write(context, list)
     }
@@ -110,14 +142,14 @@ object ChargeLog {
                 begin(list, level, plugged, now)
             } else {
                 val open = list[i]
-                if (open.getInt("t") == level && now - open.optLong("u", 0L) < 60_000L) return
+                if (open.optInt("t", -1) == level && now - open.optLong("u", 0L) < 60_000L) return
                 open.put("t", level).put("u", now).put("p", plugged)
             }
         } else if (i >= 0) {
             val open = list[i]
-            val seen = open.optLong("u", open.getLong("s"))
+            val seen = open.optLong("u", open.optLong("s", now))
             val fresh = !late || now - seen <= LATE_MS
-            complete(open, if (fresh) level else open.getInt("t"), if (fresh) now else seen)
+            complete(open, if (fresh) level else open.optInt("t", level), if (fresh) now else seen)
         } else {
             return
         }
@@ -127,11 +159,15 @@ object ChargeLog {
     /** The records, the newest first (the one that is charging now, if any, is the first). */
     fun list(context: Context): List<Session> {
         return read(context).reversed().map {
-            Session(it.getLong("s"), it.optLong("e", 0L), it.getInt("f"), it.getInt("t"), it.optInt("p", 0))
+            Session(
+                it.optLong("s", 0L), it.optLong("e", 0L),
+                it.optInt("f", 0).coerceIn(0, 100), it.optInt("t", 0).coerceIn(0, 100),
+                it.optInt("p", 0),
+            )
         }
     }
 
     fun clear(context: Context) {
-        prefs(context).edit().remove("log").apply()
+        prefs(context).edit().remove("log").commit()
     }
 }

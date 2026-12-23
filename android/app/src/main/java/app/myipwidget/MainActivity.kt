@@ -59,10 +59,43 @@ class MainActivity : Activity() {
     private val choices by lazy { SettingsChoices(this) }
     private val cityPicker by lazy {
         CityPicker(this, onChosen = {
-            checkWeather.isChecked = true
+            // picking a city does not switch the weather on by itself; the tick
+            // that asked for the city (if any) is already on
+            checkWeather.isChecked = Prefs.showWeather(this)
             showExtras()
             updateExtras(0L)
-        }, onFinished = { })
+            IpWidget.redrawFromCache(applicationContext)   // following widgets take the new city
+        }, onFinished = { cityPickFinished() })
+    }
+
+    /**
+     * A city pick ended (chosen, cancelled or failed). Without a city the weather,
+     * prayer and azan-sound ticks cannot work, so they are switched back off
+     * instead of staying ticked and doing nothing.
+     */
+    private fun cityPickFinished() {
+        if (Prefs.hasCity(this)) return
+        if (Prefs.showWeather(this)) {
+            Prefs.setShowWeather(this, false)
+            if (::checkWeather.isInitialized) checkWeather.isChecked = false
+        }
+        if (Prefs.showPrayer(this)) {
+            Prefs.setShowPrayer(this, false)
+            findViewById<CheckBox>(R.id.check_prayer)?.isChecked = false
+        }
+        var azanChanged = false
+        for ((id, key) in listOf(R.id.check_azan_fajr to "azan_fajr", R.id.check_azan_dhuhr to "azan_dhuhr", R.id.check_azan_maghrib to "azan_maghrib")) {
+            if (Prefs.azanSound(this, key)) {
+                Prefs.setAzanSound(this, key, false)
+                findViewById<CheckBox>(id)?.isChecked = false
+                azanChanged = true
+            }
+        }
+        if (azanChanged) {
+            Beeper.scheduleAzan(this)
+            refreshAzanSettings()
+        }
+        showExtras()
     }
     private val updateChecker by lazy {
         UpdateChecker(this) { available ->
@@ -70,6 +103,10 @@ class MainActivity : Activity() {
         }
     }
     private var showSettingsPage: (Boolean) -> Unit = { }
+    private var settingsOpen = false
+    private var calendarState: CalendarState? = null
+    private var calendarColumn: LinearLayout? = null
+    private var lastKnownDay = ""
 
     // the five bottom tabs: home, calendar, weather, stats, rates
     private var currentTab = 0
@@ -164,7 +201,6 @@ class MainActivity : Activity() {
         findViewById<CheckBox>(R.id.check_notice_temp).apply {
             isChecked = Prefs.noticeTemp(this@MainActivity)
             setOnCheckedChangeListener { _, checked ->
-                Prefs.touchNoticeOrder(this@MainActivity, "temp", checked)
                 Prefs.setNoticeTemp(this@MainActivity, checked)
                 SpeedService.sync(this@MainActivity)
             }
@@ -172,7 +208,6 @@ class MainActivity : Activity() {
         findViewById<CheckBox>(R.id.check_notice_date).apply {
             isChecked = Prefs.noticeDate(this@MainActivity)
             setOnCheckedChangeListener { _, checked ->
-                Prefs.touchNoticeOrder(this@MainActivity, "date", checked)
                 Prefs.setNoticeDate(this@MainActivity, checked)
                 SpeedService.sync(this@MainActivity)
             }
@@ -180,7 +215,6 @@ class MainActivity : Activity() {
         findViewById<CheckBox>(R.id.check_notice_rate).apply {
             isChecked = Prefs.noticeRate(this@MainActivity)
             setOnCheckedChangeListener { _, checked ->
-                Prefs.touchNoticeOrder(this@MainActivity, "rate", checked)
                 Prefs.setNoticeRate(this@MainActivity, checked)
                 SpeedService.sync(this@MainActivity)
             }
@@ -188,7 +222,6 @@ class MainActivity : Activity() {
         findViewById<CheckBox>(R.id.check_notice_usage).apply {
             isChecked = Prefs.noticeUsage(this@MainActivity)
             setOnCheckedChangeListener { _, checked ->
-                Prefs.touchNoticeOrder(this@MainActivity, "usage", checked)
                 Prefs.setNoticeUsage(this@MainActivity, checked)
                 SpeedService.sync(this@MainActivity)
             }
@@ -196,13 +229,12 @@ class MainActivity : Activity() {
         findViewById<CheckBox>(R.id.check_notice_prayer).apply {
             isChecked = Prefs.noticePrayer(this@MainActivity)
             setOnCheckedChangeListener { _, checked ->
-                Prefs.touchNoticeOrder(this@MainActivity, "prayer", checked)
                 Prefs.setNoticePrayer(this@MainActivity, checked)
                 SpeedService.sync(this@MainActivity)
             }
         }
         findViewById<Button>(R.id.choose_theme).apply {
-            text = getString(R.string.theme_button, choices.themeName(Prefs.theme(this@MainActivity)))
+            text = getString(R.string.theme_button, choices.themeName(Prefs.theme(this@MainActivity))) + choices.newWidgetOnlySuffix()
             setOnClickListener { choices.askTheme(this) }
         }
         // app theme: dark (default), light, or follow the phone; widgets keep their own backgrounds
@@ -232,7 +264,7 @@ class MainActivity : Activity() {
             setOnClickListener { choices.askHijriShift(this) }
         }
         findViewById<Button>(R.id.choose_layout).apply {
-            text = getString(R.string.layout_button, choices.layoutName(Prefs.layout(this@MainActivity)))
+            text = getString(R.string.layout_button, choices.layoutName(Prefs.layout(this@MainActivity))) + choices.newWidgetOnlySuffix()
             setOnClickListener { choices.askLayout(this) }
         }
         findViewById<Button>(R.id.choose_language).apply {
@@ -257,6 +289,17 @@ class MainActivity : Activity() {
             showSettingsPage(true)
             val page = findViewById<android.widget.ScrollView>(R.id.settings_page)
             page.post { page.fullScroll(View.FOCUS_DOWN) }
+        }
+        if (savedInstanceState != null && savedInstanceState.containsKey("cal_year")) {
+            calendarState = CalendarState(
+                savedInstanceState.getInt("cal_year"),
+                savedInstanceState.getInt("cal_month", 1).coerceIn(1, 12),
+                Triple(
+                    savedInstanceState.getInt("cal_sel_y"),
+                    savedInstanceState.getInt("cal_sel_m", 1).coerceIn(1, 12),
+                    savedInstanceState.getInt("cal_sel_d", 1).coerceIn(1, 31),
+                ),
+            )
         }
         setupTabs()
         setupNoticeInterval()
@@ -293,6 +336,7 @@ class MainActivity : Activity() {
         val subtitle = findViewById<TextView>(R.id.page_subtitle)
         val updateBox = findViewById<View>(R.id.update_box)
         fun showSettings(on: Boolean) {
+            settingsOpen = on
             settingsPage.visibility = if (on) View.VISIBLE else View.GONE
             if (on) {
                 for (page in tabPages) page.visibility = View.GONE
@@ -332,6 +376,10 @@ class MainActivity : Activity() {
                 isChecked = Prefs.azanSound(this@MainActivity, key)
                 setOnCheckedChangeListener { _, checked ->
                     Prefs.setAzanSound(this@MainActivity, key, checked)
+                    if (checked && !Prefs.hasCity(this@MainActivity)) {
+                        Toast.makeText(this@MainActivity, R.string.no_city_for_azan, Toast.LENGTH_LONG).show()
+                        cityPicker.askCity()
+                    }
                     Beeper.scheduleAzan(this@MainActivity)
                     refreshAzanSettings()
                 }
@@ -402,10 +450,39 @@ class MainActivity : Activity() {
             }
         }
 
+        // rotation: come back to the same tab / settings page / calendar month
+        if (savedInstanceState != null) {
+            val tab = savedInstanceState.getInt("ui_tab", 0).coerceIn(0, 4)
+            if (tab != 0) showTab(tab)   // reload: the tab content is rebuilt after rotation
+            if (savedInstanceState.getBoolean("ui_settings", false)) showSettingsPage(true)
+            val noticeOpen = savedInstanceState.getBoolean("ui_notice_open", true)
+            findViewById<View>(R.id.notice_body).visibility = if (noticeOpen) View.VISIBLE else View.GONE
+            findViewById<TextView>(R.id.notice_toggle).text =
+                getString(if (noticeOpen) R.string.notice_toggle_open else R.string.notice_toggle_closed)
+            val beepOpen = savedInstanceState.getBoolean("ui_beep_open", false)
+            findViewById<View>(R.id.beep_container).visibility = if (beepOpen) View.VISIBLE else View.GONE
+            findViewById<TextView>(R.id.beep_times_toggle).text =
+                getString(if (beepOpen) R.string.beep_times_open else R.string.beep_times_closed)
+        }
         show(IpLookup.cachedDisplay(this))
         showExtras()
         refresh()
         findViewById<Button>(R.id.battery).setOnClickListener { requestUnrestricted() }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("ui_tab", currentTab)
+        outState.putBoolean("ui_settings", settingsOpen)
+        outState.putBoolean("ui_notice_open", findViewById<View>(R.id.notice_body)?.visibility == View.VISIBLE)
+        outState.putBoolean("ui_beep_open", findViewById<View>(R.id.beep_container)?.visibility == View.VISIBLE)
+        calendarState?.let { state ->
+            outState.putInt("cal_year", state.year)
+            outState.putInt("cal_month", state.month)
+            outState.putInt("cal_sel_y", state.selected.first)
+            outState.putInt("cal_sel_m", state.selected.second)
+            outState.putInt("cal_sel_d", state.selected.third)
+        }
     }
 
 
@@ -489,11 +566,80 @@ class MainActivity : Activity() {
         loadTopApps()
         chargeHandler.removeCallbacks(chargeTick)
         chargeHandler.post(chargeTick)
+        if (lastKnownDay.isEmpty()) lastKnownDay = dayStamp() else handleDayChangeIfNeeded()
+        minuteHandler.removeCallbacks(minuteTick)
+        scheduleMinuteTick()
     }
 
     override fun onPause() {
         super.onPause()
         chargeHandler.removeCallbacks(chargeTick)
+        minuteHandler.removeCallbacks(minuteTick)
+    }
+
+    // ---- while the app stays open, the date / prayer line must not go stale:
+    // one wake-up on the next minute boundary (or just after the next prayer,
+    // whichever is sooner), never a polling loop
+    private val minuteHandler = Handler(Looper.getMainLooper())
+    private fun dayStamp(): String {
+        val n = java.util.Calendar.getInstance()
+        return n.get(java.util.Calendar.YEAR).toString() + "-" + n.get(java.util.Calendar.DAY_OF_YEAR)
+    }
+    private fun scheduleMinuteTick() {
+        val now = System.currentTimeMillis()
+        var delay = 60_000L - (now % 60_000L) + 250L   // just after the minute turns
+        if (Prefs.showPrayer(this)) {
+            Prayer.next(this, now)?.let { next ->
+                val untilPrayer = next.time - now + 250L
+                if (untilPrayer in 1 until delay) delay = untilPrayer
+            }
+        }
+        minuteHandler.postDelayed(minuteTick, delay.coerceIn(250L, 60_250L))
+    }
+    /** Midnight passed while the app was open (or away): new date, occasion, usage day, calendar. */
+    private fun handleDayChangeIfNeeded() {
+        val today = dayStamp()
+        if (today == lastKnownDay) return
+        val wasSelected = calendarState?.selected
+        lastKnownDay = today
+        val n = java.util.Calendar.getInstance()
+        val t = PersianDate.fromGregorian(
+            n.get(java.util.Calendar.YEAR), n.get(java.util.Calendar.MONTH) + 1,
+            n.get(java.util.Calendar.DAY_OF_MONTH),
+        )
+        calendarState?.let { state ->
+            // if the calendar was standing on the old "today", move it to the new
+            // today; a month the person jumped to on purpose stays where it is
+            if (wasSelected != null && state.selected == wasSelected &&
+                state.year == wasSelected.first && state.month == wasSelected.second &&
+                wasSelected != t
+            ) {
+                // only follow when the selected day was yesterday, not an old jump target
+                val yesterday = (n.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
+                val y = PersianDate.fromGregorian(
+                    yesterday.get(java.util.Calendar.YEAR), yesterday.get(java.util.Calendar.MONTH) + 1,
+                    yesterday.get(java.util.Calendar.DAY_OF_MONTH),
+                )
+                if (wasSelected == y) {
+                    state.year = t.first; state.month = t.second; state.selected = t
+                }
+            }
+        }
+        calendarColumn?.let { column ->
+            column.removeAllViews()
+            column.addView(CalendarDialog.buildView(this, calendarState))
+        }
+        updateExtras()
+    }
+
+    private val minuteTick = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            handleDayChangeIfNeeded()
+            showExtras()
+            updateAge()
+            scheduleMinuteTick()
+        }
     }
 
     // ---------------------------------------------------------------- the charging box: refreshed every 2 seconds while the app is open
@@ -557,6 +703,8 @@ class MainActivity : Activity() {
         val warning = findViewById<TextView>(R.id.azan_exact_warning) ?: return
         if (!Beeper.anyAzanSound(this)) {
             nextLine.text = getString(R.string.azan_next_none)
+        } else if (!Prefs.hasCity(this)) {
+            nextLine.text = getString(R.string.azan_next_no_city)
         } else {
             // the next call that will actually sound (its tick is on)
             var cursor = System.currentTimeMillis()
@@ -576,7 +724,7 @@ class MainActivity : Activity() {
             nextLine.text = if (azan == null) getString(R.string.azan_next_no_city)
             else getString(R.string.azan_next_line, getString(azan.nameRes), Prayer.clockText(azan.time))
         }
-        val exactOff = Build.VERSION.SDK_INT >= 31 && Beeper.anyAzanSound(this) &&
+        val exactOff = Build.VERSION.SDK_INT >= 31 && (Beeper.anyAzanSound(this) || Beeper.exactAlarmWarningNeeded(this)) &&
             !(getSystemService(android.app.AlarmManager::class.java)?.canScheduleExactAlarms() ?: true)
         warning.visibility = if (exactOff) View.VISIBLE else View.GONE
     }
@@ -654,26 +802,44 @@ class MainActivity : Activity() {
 
     private fun backupResult(requestCode: Int, uri: android.net.Uri?) {
         uri ?: return
-        try {
-            if (requestCode == 31) {
-                contentResolver.openOutputStream(uri)?.use { it.write(Prefs.exportJson(this).toByteArray(Charsets.UTF_8)) }
-                Toast.makeText(this, R.string.backup_saved, Toast.LENGTH_LONG).show()
-            } else {
-                val text = contentResolver.openInputStream(uri)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
-                if (Prefs.importJson(this, text)) {
-                    Toast.makeText(this, R.string.backup_loaded, Toast.LENGTH_LONG).show()
-                    SpeedService.sync(this)
-                    Beeper.schedule(this)
-                    Beeper.scheduleAzan(this)
-                    IpWidget.redrawFromCache(applicationContext)
-                    recreate()
+        val app = applicationContext
+        // file work off the main thread; "saved" is only said when bytes were written
+        Thread {
+            var saved = false
+            var loaded = false
+            try {
+                if (requestCode == 31) {
+                    val bytes = Prefs.exportJson(app).toByteArray(Charsets.UTF_8)
+                    val stream = contentResolver.openOutputStream(uri)
+                    if (stream != null) {
+                        stream.use { it.write(bytes); it.flush() }
+                        saved = true
+                    }
                 } else {
-                    Toast.makeText(this, R.string.backup_bad, Toast.LENGTH_LONG).show()
+                    val text = contentResolver.openInputStream(uri)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
+                    loaded = text.isNotEmpty() && Prefs.importJson(app, text)
+                }
+            } catch (e: Exception) {
+                saved = false
+                loaded = false
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                when {
+                    requestCode == 31 && saved ->
+                        Toast.makeText(this, R.string.backup_saved, Toast.LENGTH_LONG).show()
+                    requestCode != 31 && loaded -> {
+                        Toast.makeText(this, R.string.backup_loaded, Toast.LENGTH_LONG).show()
+                        SpeedService.sync(this)
+                        Beeper.schedule(this)
+                        Beeper.scheduleAzan(this)
+                        IpWidget.redrawFromCache(applicationContext)
+                        recreate()
+                    }
+                    else -> Toast.makeText(this, R.string.backup_bad, Toast.LENGTH_LONG).show()
                 }
             }
-        } catch (e: Exception) {
-            Toast.makeText(this, R.string.backup_bad, Toast.LENGTH_LONG).show()
-        }
+        }.start()
     }
 
     /** The five apps that used the most data today (needs the usage access): icon, name, a bar and the size. */
@@ -772,8 +938,12 @@ class MainActivity : Activity() {
         for (id in intArrayOf(
             R.id.check_speed_notice, R.id.check_flag_notice, R.id.check_notice_temp,
             R.id.check_notice_date, R.id.check_notice_rate, R.id.check_notice_usage, R.id.check_notice_prayer,
+            R.id.icon_style, R.id.notice_interval,
         )) {
-            findViewById<View>(id).isEnabled = enabled
+            findViewById<View>(id)?.apply {
+                isEnabled = enabled
+                alpha = if (enabled) 1f else 0.45f
+            }
         }
     }
 
@@ -791,7 +961,10 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 6) {
             if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) cityPicker.useGps()
-            else Toast.makeText(this, R.string.gps_denied, Toast.LENGTH_LONG).show()
+            else {
+                Toast.makeText(this, R.string.gps_denied, Toast.LENGTH_LONG).show()
+                cityPickFinished()
+            }
             return
         }
         if (grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED) {
@@ -919,12 +1092,12 @@ class MainActivity : Activity() {
                 visibility = View.GONE
             } else {
                 visibility = View.VISIBLE
-                // a rise is red, a fall is green
+                // same convention as the prices tab: a rise is green, a fall is red
                 text = (if (change > 0) "\u25B2 " else "\u25BC ") + String.format(java.util.Locale.US, "%.2f%%", Math.abs(change))
-                setTextColor(if (change > 0) 0xFFE5484D.toInt() else 0xFF27AE60.toInt())
+                setTextColor(if (change > 0) 0xFF27AE60.toInt() else 0xFFE5484D.toInt())
             }
         }
-        findViewById<TextView>(R.id.rate_age).text = ageText(Rate.cachedAt(this))
+        staleAgeText(findViewById(R.id.rate_age), Rate.cachedAt(this))
         // gold gets its own row (label right, price left) so RTL/LTR mixing cannot scramble it
         val gold = Rate.cachedGold(this)
         val showGold = Prefs.showGold(this) && gold != null
@@ -940,7 +1113,7 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.greg_now).text = PersianDate.gregorian(now)
         val occasion = Occasions.today()
         findViewById<TextView>(R.id.occasion_bar).apply {
-            if (occasion == null) {
+            if (occasion == null || currentTab != 0 || settingsOpen) {
                 visibility = View.GONE
             } else {
                 visibility = View.VISIBLE
@@ -976,7 +1149,7 @@ class MainActivity : Activity() {
                 if (weather.aqi >= 0) {
                     val level = Weather.aqiLevel(weather.aqi)
                     visibility = View.VISIBLE
-                    text = "AQI " + weather.aqi
+                    text = "AQI تقریبی " + weather.aqi
                     setBackgroundResource(intArrayOf(R.drawable.aqi_bg_0, R.drawable.aqi_bg_1, R.drawable.aqi_bg_2, R.drawable.aqi_bg_3, R.drawable.aqi_bg_4, R.drawable.aqi_bg_5)[level.coerceIn(0, 5)])
                     setTextColor(if (level == 1 || level == 2) 0xFF222222.toInt() else 0xFFFFFFFF.toInt())
                 } else {
@@ -984,7 +1157,7 @@ class MainActivity : Activity() {
                 }
             }
             findViewById<TextView>(R.id.city_now).text = "\u2068" + Prefs.cityLabel(this) + "\u2069"
-            findViewById<TextView>(R.id.weather_age).text = ageText(Weather.cachedAt(this))
+            staleAgeText(findViewById(R.id.weather_age), Weather.cachedAt(this))
         } else {
             tile.visibility = View.GONE
         }
@@ -1034,9 +1207,15 @@ class MainActivity : Activity() {
     /** "Updated: just now" / "5 min ago" at the top of the first page. */
     private fun updateAge() {
         val view = findViewById<TextView>(R.id.update_age)
-        if (lastUpdated == 0L) { view.text = ""; return }
-        val minutes = ((System.currentTimeMillis() - lastUpdated) / 60000L).toInt()
-        view.text = getString(R.string.last_update, if (minutes < 1) getString(R.string.now_word) else getString(R.string.min_ago, minutes))
+        val ageMs = if (lastUpdated != 0L) System.currentTimeMillis() - lastUpdated else IpLookup.cacheAgeMs(this)
+        if (ageMs < 0L || ageMs == Long.MAX_VALUE) { view.text = ""; return }
+        val minutes = (ageMs / 60000L).toInt()
+        val label = when {
+            minutes < 1 -> getString(R.string.now_word)
+            minutes < 60 -> getString(R.string.min_ago, minutes)
+            else -> getString(R.string.hour_ago, minutes / 60)
+        }
+        view.text = getString(R.string.last_update, label) + if (ageMs > 3_600_000L) " ⚠" else ""
     }
 
     private val refreshGeneration = java.util.concurrent.atomic.AtomicInteger(0)
@@ -1070,8 +1249,17 @@ class MainActivity : Activity() {
     private fun applyWindowInsets() {
         val root = findViewById<View>(R.id.root)
         root.setOnApplyWindowInsetsListener { view, insets ->
-            val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            } else {
+                // WindowInsets.Type does not exist before Android 11 (API 30)
+                @Suppress("DEPRECATION")
+                view.setPadding(
+                    insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom,
+                )
+            }
             insets
         }
     }
@@ -1111,8 +1299,14 @@ class MainActivity : Activity() {
             return page to column
         }
 
-        val (calendarPage, calendarColumn) = tabPage()
-        calendarColumn.addView(CalendarDialog.buildView(this))
+        val (calendarPage, calendarCol) = tabPage()
+        calendarColumn = calendarCol
+        if (calendarState == null) {
+            val n = java.util.Calendar.getInstance()
+            val t = PersianDate.fromGregorian(n.get(java.util.Calendar.YEAR), n.get(java.util.Calendar.MONTH) + 1, n.get(java.util.Calendar.DAY_OF_MONTH))
+            calendarState = CalendarState(t.first, t.second, t)
+        }
+        calendarCol.addView(CalendarDialog.buildView(this, calendarState))
         val (weatherPage, weatherCol) = tabPage()
         weatherColumn = weatherCol
         val (statsPage, statsColumn) = tabPage()
@@ -1251,6 +1445,15 @@ class MainActivity : Activity() {
                 }
                 .show()
         }
+    }
+
+    /** Age text with a visible stale mark once a reading is over an hour old. */
+    private fun staleAgeText(view: TextView, atMs: Long) {
+        val base = ageText(atMs)
+        val stale = atMs > 0L && System.currentTimeMillis() - atMs > 3_600_000L
+        view.text = if (stale && base.isNotEmpty()) "⚠ $base" else base
+        if (stale) view.setTextColor(0xFFE5484D.toInt())
+        else view.setTextColor(view.textColors.defaultColor.let { if (it == 0xFFE5484D.toInt()) detailView.currentTextColor else it })
     }
 
     /** "just now" / "10 min ago" / "2 h ago" for a saved reading, or "" when there is none. */

@@ -13,7 +13,9 @@ class UsageChart(context: Context, attrs: AttributeSet? = null) : View(context, 
     var data: List<Usage.Today> = emptyList()
         set(value) { field = value; invalidate() }
     var labels: List<String> = emptyList()
+        set(value) { field = value; invalidate() }
     var textColor: Int = Color.GRAY
+        set(value) { field = value; invalidate() }
 
     private val wifiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#00A0FF") }
     private val simPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#EE5A9C") }

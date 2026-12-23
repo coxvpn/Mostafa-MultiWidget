@@ -50,6 +50,11 @@ class SpeedService : Service() {
     private var lastExtrasCheck = 0L
     private var flagShown: String? = null
     private var asForeground = false
+    private var lastMainKey: String? = null
+    private var lastBuiltKey: String = ""
+    private var lastFlagKey: String? = null
+    @Volatile private var forceNextRender = false
+    private val iconCache = HashMap<String, Icon>()
     // far in the future and fixed: the system lists the newest notification first, so this one stays on top
     private val startTime = System.currentTimeMillis() + 3_000_000_000_000L
 
@@ -91,6 +96,7 @@ class SpeedService : Service() {
      */
     private val screenReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            forceNextRender = true   // shade background may differ: repost even if the text is unchanged
             if (::handler.isInitialized) handler.post { try { render() } catch (e: Exception) { } }
         }
     }
@@ -153,7 +159,12 @@ class SpeedService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!Prefs.anyNotice(this)) {
+        if (!Prefs.anyNotice(this) || !Alerts.canPost(this, CHANNEL)) {
+            // No notification permission: do not tick away invisibly. The
+            // foreground call still has to happen first (the system requires
+            // it after startForegroundService), then the service stops.
+            // Charge/rain alerts do not depend on this service any more.
+            try { enterForeground() } catch (e: Exception) { }
             stopSelf()
             return START_NOT_STICKY
         }
@@ -196,6 +207,9 @@ class SpeedService : Service() {
 
     override fun onDestroy() {
         running = false
+        lastSpeed = 0.0
+        lastMainKey = null
+        lastFlagKey = null
         try {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(netCallback)
         } catch (e: Exception) {
@@ -220,6 +234,7 @@ class SpeedService : Service() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         // night mode flipped: redraw now with the new text colour, not at the next tick
+        forceNextRender = true
         if (::handler.isInitialized) handler.post { try { render() } catch (e: Exception) { } }
     }
 
@@ -273,10 +288,13 @@ class SpeedService : Service() {
         val app = applicationContext
         Thread {
             try {
-                Weather.refreshIfStale(app, Weather.FRESH_MS)
+                // per active consumer (small widgets included), not only the
+                // notification's own lines; rain has its own independent check
+                // in Alerts too, this is just the opportunistic look
+                if (IpWidget.needsWeather(app)) Weather.refreshIfStale(app, Weather.FRESH_MS)
                 Weather.checkPrecip(app)
-                Rate.refreshIfStale(app, Weather.FRESH_MS)
-                Usage.update(app)
+                if (IpWidget.needsRate(app)) Rate.refreshIfStale(app, Weather.FRESH_MS)
+                if (IpWidget.needsUsage(app)) Usage.update(app)
             } catch (e: Exception) {
                 // optional extras
             } finally {
@@ -316,14 +334,24 @@ class SpeedService : Service() {
         Prefs.noticeUsage(this) || Prefs.noticePrayer(this)
 
     private fun render() {
-        if (!Prefs.anyNotice(this) || (!hasMain() && !Prefs.showFlagNotice(this))) {
+        if (!Prefs.anyNotice(this) || (!hasMain() && !Prefs.showFlagNotice(this)) || !Alerts.canPost(this, CHANNEL)) {
+            // alerts keep working without this service (see Alerts.sync);
+            // without notification permission there is nothing to show here
             stopSelf()
             return
         }
+        val force = forceNextRender
+        forceNextRender = false
         val manager = getSystemService(NotificationManager::class.java)
         val flagOn = Prefs.showFlagNotice(this)
         if (hasMain()) {
-            manager.notify(ID_MAIN, buildMain())
+            val main = buildMain()
+            // only repost when something visible actually changed (the speed
+            // title/icon, a line, the colours, the stale dot) - not every tick
+            if (force || lastBuiltKey != lastMainKey) {
+                lastMainKey = lastBuiltKey
+                manager.notify(ID_MAIN, main)
+            }
             // no separate flag notification while the country is unknown
             // ("Unknown location" in the main notification is enough)
             if (flagOn && !mergeFlag() && countryKnown()) {
@@ -338,7 +366,11 @@ class SpeedService : Service() {
             }
         } else {
             // only the flag is wanted: it takes the place of the main notification
-            manager.notify(ID_MAIN, buildFlag())
+            val flag = buildFlag()
+            if (force || lastBuiltKey != lastFlagKey) {
+                lastFlagKey = lastBuiltKey
+                manager.notify(ID_MAIN, flag)
+            }
             flagShown = null
             manager.cancel(ID_FLAG)
         }
@@ -357,7 +389,10 @@ class SpeedService : Service() {
     private fun codeCached(): String = IpLookup.cachedCode(this)
 
     private fun open(): PendingIntent = PendingIntent.getActivity(
-        this, 7, Intent(this, MainActivity::class.java),
+        this, 7,
+        Intent(this, MainActivity::class.java).addFlags(
+            Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+        ),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
@@ -371,7 +406,7 @@ class SpeedService : Service() {
         if (!Prefs.noticeTemp(this) || !Prefs.hasCity(this)) return ""
         val weather = Weather.cached(this) ?: return ""
         return LRM + Weather.format(weather) +
-            (if (withAqi && weather.aqi > 0) DOT + "AQI " + weather.aqi else "") +
+            (if (withAqi && weather.aqi > 0) DOT + "AQI تقریبی " + weather.aqi else "") +
             DOT + FSI + (if (withAqi) Prefs.cityLabel(this) else Prefs.cityName(this)) + PDI + LRM +
             (if (withAqi && !Prefs.noticeDate(this)) (Occasions.today()?.let { DOT + FSI + Occasions.sign(it) + PDI } ?: "") else "")
     }
@@ -414,7 +449,7 @@ class SpeedService : Service() {
         val left = Prayer.remainingText(azan.time - System.currentTimeMillis())
         val name = getString(azan.nameRes)
         val text = if (long) {
-            "\uD83D\uDD4C " + getString(R.string.azan_word) + " " + name + " " + Prayer.clockText(azan.time) + DOT + left + " " + getString(R.string.azan_left)
+            "\uD83D\uDD4C " + getString(R.string.azan_word) + " " + name + " " + Prayer.clockText(azan.time, Prefs.cityLat(this), Prefs.cityLon(this)) + DOT + left + " " + getString(R.string.azan_left)
         } else {
             "\uD83D\uDD4C " + name + " " + left + " " + getString(R.string.azan_left)
         }
@@ -623,6 +658,20 @@ class SpeedService : Service() {
             .chunked(2).joinToString("\n") { it.joinToString("\u2003\u2003") }
         val expanded = (expandedLines + (if (merged) listOf(flagLine) else emptyList())).filter { it.isNotEmpty() }.joinToString("\n")
 
+        // a small dot when a shown value (dollar/weather/IP) is over an hour old
+        val stale = (Prefs.noticeRate(this) && IpWidget.rateStale(this)) ||
+            (Prefs.noticeTemp(this) && IpWidget.weatherStale(this)) ||
+            (merged && IpWidget.ipStale(this))
+        val shownTitle = if (stale && title.isNotBlank()) title + " •" else title
+        val collapsedRv = collapsedView(shownTitle, titleKey, collapsedItems)
+        // everything visible, for the repost-only-on-change check in render()
+        lastBuiltKey = listOf(
+            shownTitle, titleKey, bigTitle, collapsed, expanded, codeCached(),
+            Prefs.iconStyle(this).toString(),
+            if (Prefs.iconStyle(this) == STYLE_ALTERNATE) (System.currentTimeMillis() / 3000L % 2L).toString() else "",
+            notifColors().first.toString(),
+        ).joinToString("|")
+
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(
                 if (speedOn && merged) speedIcon(down + up, codeCached(), Prefs.iconStyle(this))
@@ -630,9 +679,9 @@ class SpeedService : Service() {
                 else if (merged) textIcon(codeCached())
                 else Icon.createWithResource(this, R.drawable.ic_stat),
             )
-            .setContentTitle(title)
-            .setCustomContentView(collapsedView(title, titleKey, collapsedItems))
-            .setCustomHeadsUpContentView(collapsedView(title, titleKey, collapsedItems))
+            .setContentTitle(shownTitle)
+            .setCustomContentView(collapsedRv)
+            .setCustomHeadsUpContentView(collapsedRv)
             .setStyle(Notification.DecoratedCustomViewStyle())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -651,11 +700,13 @@ class SpeedService : Service() {
     private fun buildFlag(): Notification {
         val display = describeCached()
         val code = codeCached()
+        lastBuiltKey = "flag|" + display.flag + display.title + code +
+            (if (IpWidget.ipStale(this)) "•" else "")
         // only the flag and the country name: the IP number and the carrier text are in the app
         val text = ""
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(textIcon(if (code.isEmpty()) "?" else code))
-            .setContentTitle(display.flag + " " + display.title)
+            .setContentTitle(display.flag + " " + display.title + if (IpWidget.ipStale(this)) " •" else "")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -694,6 +745,10 @@ class SpeedService : Service() {
             number = if (mb < 10) "%.1f".format(java.util.Locale.US, mb) else mb.toInt().toString()
             unit = "M"
         }
+        // the same icon is rebuilt every second while the speed holds:
+        // reuse the bitmap instead of redrawing it
+        val cacheKey = "s|$style|$shown|$codeTurn|$moving|$number|$unit"
+        iconCache[cacheKey]?.let { return it }
         val size = 96
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -732,14 +787,20 @@ class SpeedService : Service() {
                 canvas.drawText(speed, size / 2f, if (big) 92f else 90f, paint)
             }
         }
-        return Icon.createWithBitmap(bitmap)
+        val icon = Icon.createWithBitmap(bitmap)
+        if (iconCache.size > 64) iconCache.clear()
+        iconCache[cacheKey] = icon
+        return icon
     }
 
     /** White text on a transparent square: the system tints it to match the status bar. */
     /** An icon with nothing drawn: the status bar shows no number while nothing is sent or received. */
-    private fun blankIcon(): Icon = Icon.createWithBitmap(Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888))
+    private fun blankIcon(): Icon = iconCache.getOrPut("blank") {
+        Icon.createWithBitmap(Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888))
+    }
 
     private fun textIcon(text: String): Icon {
+        iconCache["t|$text"]?.let { return it }
         val size = 96
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -752,7 +813,9 @@ class SpeedService : Service() {
         while (paint.measureText(text) > size - 4 && paint.textSize > 20f) paint.textSize -= 2f
         val baseline = size / 2f - (paint.descent() + paint.ascent()) / 2f
         canvas.drawText(text, size / 2f, baseline, paint)
-        return Icon.createWithBitmap(bitmap)
+        val icon = Icon.createWithBitmap(bitmap)
+        iconCache["t|$text"] = icon
+        return icon
     }
 
     companion object {
@@ -771,11 +834,16 @@ class SpeedService : Service() {
         /** Starts or stops the service to match the choices made in the app. */
         fun sync(context: Context) {
             val app = context.applicationContext
+            // charge/rain alerts run on their own checks, with or without
+            // the speed notification (they used to die with it, silently)
+            try { Alerts.sync(app) } catch (e: Exception) { }
             try {
                 val intent = Intent(app, SpeedService::class.java)
-                if (Prefs.anyNotice(app)) {
+                if (Prefs.anyNotice(app) && Alerts.canPost(app, CHANNEL)) {
                     app.startForegroundService(intent)
                 } else {
+                    // no notice wanted, or no notification permission: never
+                    // run an invisible service ticking every second
                     app.stopService(intent)
                 }
             } catch (e: Exception) {

@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Asking GitHub for the latest release, split out of MainActivity.
@@ -19,7 +20,16 @@ class UpdateChecker(
     private val activity: Activity,
     private val onUpdateAvailable: (Boolean) -> Unit,
 ) {
-    private var pendingUpdate: Pair<Latest, String>? = null
+    @Volatile private var pendingUpdate: Pair<Latest, String>? = null
+
+    private fun gone(): Boolean = activity.isFinishing || activity.isDestroyed
+
+    companion object {
+        // one check and one download at a time, across checker instances too
+        private val checking = AtomicBoolean(false)
+        private val downloading = AtomicBoolean(false)
+        private val manualQueued = AtomicBoolean(false)
+    }
 
     private class Latest(val tag: String, val page: String, val apkUrl: String, val notes: String)
 
@@ -29,6 +39,7 @@ class UpdateChecker(
             showUpdateDialog(known.first, known.second)
             return
         }
+        if (gone()) return
         Toast.makeText(activity, R.string.update_checking, Toast.LENGTH_SHORT).show()
         lookForUpdate(manual = true)
     }
@@ -37,6 +48,10 @@ class UpdateChecker(
         try { activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
 
     private fun lookForUpdate(manual: Boolean) {
+        if (!checking.compareAndSet(false, true)) {
+            if (manual) manualQueued.set(true)   // run once more, with dialogs, after the quiet check
+            return
+        }
         Thread {
             var latest: Latest? = null
             try {
@@ -48,7 +63,9 @@ class UpdateChecker(
                     if (assets != null) {
                         for (i in 0 until assets.length()) {
                             val a = assets.getJSONObject(i)
-                            if (a.optString("name", "").endsWith(".apk")) { apk = a.optString("browser_download_url", ""); break }
+                            val name = a.optString("name", "")
+                            val url = a.optString("browser_download_url", "")
+                            if (name.lowercase().endsWith(".apk") && Updater.isAllowedApkUrl(url)) { apk = url; break }
                         }
                     }
                     latest = Latest(o.optString("tag_name", ""), o.optString("html_url", ""), apk, plainNotes(o.optString("body", "")))
@@ -56,8 +73,10 @@ class UpdateChecker(
             } catch (e: Exception) {
                 // no answer
             }
+            checking.set(false)
+            if (!manual && manualQueued.getAndSet(false)) lookForUpdate(manual = true)
             activity.runOnUiThread {
-                if (activity.isFinishing) return@runOnUiThread
+                if (gone()) return@runOnUiThread
                 val mine = mineVersion()
                 val found = latest
                 if (found == null || found.tag.isEmpty()) {
@@ -90,6 +109,7 @@ class UpdateChecker(
     }
 
     private fun showUpdateDialog(latest: Latest, mine: String) {
+        if (gone()) return
         AlertDialog.Builder(activity)
             .setTitle(R.string.update_title)
             .setMessage(activity.getString(R.string.update_found, latest.tag.trimStart('v', 'V'), mine) +
@@ -122,17 +142,25 @@ class UpdateChecker(
     }
 
     private fun openPage(page: String) {
-        val url = if (page.isNotEmpty()) page else "https://github.com/coxvpn/Mostafa-MultiWidget" + "/releases/latest"
+        val ok = try {
+            val u = java.net.URL(page)
+            u.protocol == "https" && u.host.lowercase() == "github.com" &&
+                u.path.startsWith("/coxvpn/Mostafa-MultiWidget")
+        } catch (e: Exception) { false }
+        val url = if (ok) page else "https://github.com/coxvpn/Mostafa-MultiWidget" + "/releases/latest"
         try { activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } catch (e: Exception) { }
     }
 
     private fun downloadAndInstall(apkUrl: String) {
+        if (gone() || !Updater.isAllowedApkUrl(apkUrl)) return
+        if (!downloading.compareAndSet(false, true)) return   // already downloading
         // the phone must allow activity app to install apps: a switch on its own settings page
         if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
             Toast.makeText(activity, R.string.update_allow_install, Toast.LENGTH_LONG).show()
             try {
                 activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${activity.packageName}")))
             } catch (e: Exception) { }
+            downloading.set(false)
             return
         }
         val bar = android.widget.ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; isIndeterminate = true }
@@ -146,6 +174,7 @@ class UpdateChecker(
         Thread {
             val file = Updater.download(activity.applicationContext, apkUrl) { percent ->
                 activity.runOnUiThread {
+                    if (gone()) return@runOnUiThread
                     if (percent >= 0) {
                         bar.isIndeterminate = false
                         bar.progress = percent
@@ -154,9 +183,10 @@ class UpdateChecker(
                 }
             }
             val started = file != null && Updater.install(activity.applicationContext, file)
+            downloading.set(false)
             activity.runOnUiThread {
                 try { dialog.dismiss() } catch (e: Exception) { }
-                if (!started) Toast.makeText(activity, R.string.update_download_failed, Toast.LENGTH_LONG).show()
+                if (!gone() && !started) Toast.makeText(activity, R.string.update_download_failed, Toast.LENGTH_LONG).show()
             }
         }.start()
     }

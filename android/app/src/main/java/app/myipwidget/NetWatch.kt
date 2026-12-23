@@ -19,7 +19,10 @@ object NetWatch {
     const val ACTION_LATER = "app.myipwidget.REFRESH_LATER"
 
     private fun pending(context: Context, action: String, code: Int, flags: Int): PendingIntent {
+        // the widget receiver is exported (the system must reach it), so our own
+        // actions carry a per-install token another app cannot guess
         val intent = Intent(context, IpWidget::class.java).setAction(action)
+            .putExtra(IpWidget.EXTRA_TOKEN, IpWidget.token(context))
         return PendingIntent.getBroadcast(context, code, intent, flags)
     }
 

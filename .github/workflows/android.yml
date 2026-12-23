@@ -78,4 +78,5 @@ jobs:
           name: Mostafa MultiWidget ${{ steps.ver.outputs.version }}
           body_path: android/release-notes.md   # the changes, written in the Release
           files: android/Mostafa-MultiWidget-v${{ steps.ver.outputs.version }}.apk
-          make_latest: true
+          prerelease: true
+          make_latest: false

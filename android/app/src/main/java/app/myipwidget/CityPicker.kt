@@ -24,7 +24,18 @@ class CityPicker(
     private val onChosen: () -> Unit,
     private val onFinished: () -> Unit,
 ) {
+    // onFinished runs exactly once per flow, also when the person cancels or the
+    // search/GPS fails, so the caller can undo ticks that need a city
+    private var finished = true
+
+    private fun finishOnce() {
+        if (finished) return
+        finished = true
+        onFinished()
+    }
+
     fun askCity() {
+        finished = false
         val input = EditText(activity)
         input.hint = activity.getString(R.string.city_hint)
         input.setSingleLine()
@@ -33,21 +44,31 @@ class CityPicker(
             .setView(input)
             .setPositiveButton(R.string.search) { _, _ -> searchCity(input.text.toString()) }
             .setNeutralButton(R.string.use_gps) { _, _ -> useGps() }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> finishOnce() }
+            .setOnCancelListener { finishOnce() }
             .show()
     }
 
     fun useGps() {
-        if (activity.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+        if (finished) finished = false   // called directly (e.g. after the permission answer)
+        val coarse = activity.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val fine = activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!coarse && !fine) {
             activity.requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION), 6)
             return
         }
         val manager = activity.getSystemService(LocationManager::class.java)
-        val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER).filter {
+        // the GPS provider needs the fine permission; with only the coarse one the
+        // network provider is used, and asking GPS anyway would throw
+        val wanted = ArrayList<String>()
+        if (coarse || fine) wanted.add(LocationManager.NETWORK_PROVIDER)
+        if (fine) wanted.add(LocationManager.GPS_PROVIDER)
+        val providers = wanted.filter {
             try { manager.isProviderEnabled(it) } catch (e: Exception) { false }
         }
         if (providers.isEmpty()) {
             Toast.makeText(activity, R.string.gps_off, Toast.LENGTH_LONG).show()
-            onFinished()
+            finishOnce()
             return
         }
         Toast.makeText(activity, R.string.gps_waiting, Toast.LENGTH_LONG).show()
@@ -59,7 +80,7 @@ class CityPicker(
             done = true
             handler.removeCallbacksAndMessages(null)
             try { manager.removeUpdates(listener) } catch (e: Exception) { }
-            if (location == null) { Toast.makeText(activity, R.string.gps_failed, Toast.LENGTH_LONG).show(); onFinished() }
+            if (location == null) { Toast.makeText(activity, R.string.gps_failed, Toast.LENGTH_LONG).show(); finishOnce() }
             else gotLocation(location)
         }
         listener = object : LocationListener {
@@ -68,26 +89,35 @@ class CityPicker(
             override fun onProviderEnabled(provider: String) {}
             override fun onProviderDisabled(provider: String) {}
         }
-        try {
-            for (p in providers) manager.requestSingleUpdate(p, listener, Looper.getMainLooper())
-        } catch (e: Exception) {
+        // each provider on its own: one throwing (permission, missing provider)
+        // must not stop the other from answering
+        var started = 0
+        for (provider in providers) {
+            try {
+                manager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
+                started++
+            } catch (e: Exception) {
+                // this provider cannot be used; the other one may still answer
+            }
+        }
+        if (started == 0) {
             finish(null)
             return
         }
         // after 25 seconds, take the last position the phone knew
         handler.postDelayed({
-            val last = try {
-                providers.mapNotNull { manager.getLastKnownLocation(it) }.maxByOrNull { it.time }
-            } catch (e: Exception) { null }
+            val last = providers.mapNotNull { provider ->
+                try { manager.getLastKnownLocation(provider) } catch (e: Exception) { null }
+            }.maxByOrNull { it.time }
             finish(last)
         }, 25000L)
     }
 
     private fun gotLocation(location: Location) {
         Thread {
-            var name = ""
+            var name = NearCity.nearest(location.latitude, location.longitude) ?: ""
             try {
-                if (Geocoder.isPresent()) {
+                if (name.isEmpty() && Geocoder.isPresent()) {
                     val found = Geocoder(activity, java.util.Locale("fa")).getFromLocation(location.latitude, location.longitude, 1)
                     val a = found?.firstOrNull()
                     name = a?.locality ?: a?.subAdminArea ?: a?.adminArea ?: ""
@@ -132,9 +162,13 @@ class CityPicker(
             }
             // no internet service answered: the closest known city, from the list inside the app
             if (name.isEmpty()) name = NearCity.name(location.latitude, location.longitude)
+            name = IpLookup.clean(name)
             if (name.isEmpty()) name = activity.getString(R.string.my_location)
             activity.runOnUiThread {
-                if (!activity.isFinishing) chooseCity(City(name, "", "", location.latitude, location.longitude))
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    chooseCity(City(name, "", "", location.latitude, location.longitude))
+                }
+                // destroyed (e.g. rotated): the new screen owns the ticks now
             }
         }.start()
     }
@@ -144,10 +178,10 @@ class CityPicker(
         Thread {
             val results = Weather.search(query)
             activity.runOnUiThread {
-                if (activity.isFinishing) return@runOnUiThread
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 when {
-                    results == null -> Toast.makeText(activity, R.string.search_failed, Toast.LENGTH_LONG).show()
-                    results.isEmpty() -> Toast.makeText(activity, R.string.no_city_found, Toast.LENGTH_LONG).show()
+                    results == null -> { Toast.makeText(activity, R.string.search_failed, Toast.LENGTH_LONG).show(); finishOnce() }
+                    results.isEmpty() -> { Toast.makeText(activity, R.string.no_city_found, Toast.LENGTH_LONG).show(); finishOnce() }
                     else -> showCityList(results)
                 }
             }
@@ -161,14 +195,16 @@ class CityPicker(
         AlertDialog.Builder(activity)
             .setTitle(R.string.pick_city)
             .setItems(labels) { _, index -> chooseCity(cities[index]) }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(android.R.string.cancel) { _, _ -> finishOnce() }
+            .setOnCancelListener { finishOnce() }
             .show()
     }
 
     private fun chooseCity(city: City) {
+        // only the city is stored: picking a city must not force the weather on
+        // (the tick that asked for the city, if any, is already on)
         Prefs.setCity(activity, city.name, city.lat, city.lon)
-        Prefs.setShowWeather(activity, true)
         onChosen()
-        onFinished()
+        finishOnce()
     }
 }

@@ -25,8 +25,11 @@ object ChargeInfo {
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100 / scale
-        val volt = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
+        val level = (intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100 / scale).coerceIn(0, 100)
+        // EXTRA_VOLTAGE is millivolts; a few phones give microvolts instead
+        var volt = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
+        if (volt > 20_000) volt /= 1000
+        if (volt < 0 || volt > 20_000) volt = 0
         val temp = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING
         val full = status == BatteryManager.BATTERY_STATUS_FULL
@@ -40,7 +43,16 @@ object ChargeInfo {
         var raw = try { manager?.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0L } catch (e: Exception) { 0L }
         if (raw == Long.MIN_VALUE) raw = 0L
         val abs = Math.abs(raw)
-        val milliAmps = if (abs == 0L) 0 else if (abs > 20000L) (abs / 1000L).toInt() else abs.toInt()
+        // microamps on most phones, milliamps on a few, nanoamps on rare ones: keep
+        // dividing by 1000 until the value is a plausible charging current, so a
+        // 1000x scaling mistake can never show e.g. 1,500,000 mA
+        var milliAmpsLong = when {
+            abs == 0L -> 0L
+            abs > 20_000L -> abs / 1000L
+            else -> abs
+        }
+        while (milliAmpsLong > 20_000L) milliAmpsLong /= 1000L
+        val milliAmps = milliAmpsLong.toInt()
         val watts = if (milliAmps > 0 && volt > 0) milliAmps / 1000.0 * volt / 1000.0 else 0.0
         val left = try {
             if (android.os.Build.VERSION.SDK_INT >= 28 && charging) {

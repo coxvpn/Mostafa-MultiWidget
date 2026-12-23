@@ -67,21 +67,24 @@ object Usage {
         val now = System.currentTimeMillis()
         val perUid = HashMap<Int, Long>()
         for (type in intArrayOf(ConnectivityManager.TYPE_WIFI, ConnectivityManager.TYPE_MOBILE)) {
+            var stats: android.app.usage.NetworkStats? = null
             try {
-                val stats = manager.querySummary(type, null, midnight, now)
+                stats = manager.querySummary(type, null, midnight, now)
                 val bucket = android.app.usage.NetworkStats.Bucket()
                 while (stats.hasNextBucket()) {
                     stats.getNextBucket(bucket)
                     perUid[bucket.uid] = (perUid[bucket.uid] ?: 0L) + bucket.rxBytes + bucket.txBytes
                 }
-                stats.close()
             } catch (e: Exception) {
                 // this kind of network cannot be read
+            } finally {
+                try { stats?.close() } catch (e: Exception) { }
             }
         }
         val packages = context.packageManager
-        val named = HashMap<String, Long>()
-        val packageOf = HashMap<String, String>()
+        // keyed by uid, never merged by display name: two different apps (or system
+        // uids) that happen to share a label stay separate rows
+        val uses = ArrayList<AppUse>()
         for ((uid, bytes) in perUid) {
             if (bytes <= 0L) continue
             var pkg: String? = null
@@ -95,10 +98,9 @@ object Usage {
             } catch (e: Exception) {
                 context.getString(R.string.top_apps_system)
             }
-            named[label] = (named[label] ?: 0L) + bytes
-            if (pkg != null && !packageOf.containsKey(label)) packageOf[label] = pkg
+            uses.add(AppUse(label, bytes, pkg))
         }
-        return named.entries.sortedByDescending { it.value }.take(count).map { AppUse(it.key, it.value, packageOf[it.key]) }
+        return uses.sortedByDescending { it.bytes }.take(count)
     }
 
     /** The last [days] days (the oldest first, today last): Wi-Fi and SIM bytes of each. Call from a background thread. */
@@ -167,9 +169,11 @@ object Usage {
         if (bytes < 0) return "\u2014"
         val kb = bytes / 1024.0
         val loc = java.util.Locale.US
+        // thresholds sit half a displayed unit early, so rounding can never
+        // produce "1024 KB" or "1000 MB" instead of the next unit
         return when {
-            kb < 1024.0 -> String.format(loc, "%.0f KB", kb)
-            kb < 1024.0 * 1024.0 -> (kb / 1024.0).let { if (it >= 100) String.format(loc, "%.0f MB", it) else String.format(loc, "%.1f MB", it) }
+            kb < 1023.5 -> String.format(loc, "%.0f KB", kb)
+            kb / 1024.0 < 999.5 -> (kb / 1024.0).let { if (it >= 100) String.format(loc, "%.0f MB", it) else String.format(loc, "%.1f MB", it) }
             else -> String.format(loc, "%.2f GB", kb / 1024.0 / 1024.0)
         }
     }

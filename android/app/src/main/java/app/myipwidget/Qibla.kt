@@ -33,7 +33,12 @@ object Qibla {
         return (Math.toDegrees(atan2(y, x)) + 360.0) % 360.0
     }
 
+    /** A bearing as shown to the person: 0..359, never 360. */
+    private fun displayDegrees(bearing: Double): Int =
+        ((Math.round(bearing) % 360L) + 360L).toInt() % 360
+
     fun show(activity: Activity) {
+        if (activity.isFinishing || activity.isDestroyed) return
         val lat = Prefs.cityLat(activity)
         val lon = Prefs.cityLon(activity)
         if (lat == null || lon == null) {
@@ -41,8 +46,17 @@ object Qibla {
             return
         }
         val bearing = bearing(lat, lon)
+        // the sensors point at magnetic north; the bearing is from true north, so
+        // the local magnetic declination has to be added to the phone's heading
+        val declination = try {
+            android.hardware.GeomagneticField(
+                lat.toFloat(), lon.toFloat(), 0f, System.currentTimeMillis(),
+            ).declination.toDouble()
+        } catch (e: Exception) {
+            0.0
+        }
         val dp = { v: Int -> (v * activity.resources.displayMetrics.density).toInt() }
-        val compass = CompassView(activity, bearing)
+        val compass = CompassView(activity, bearing, declination)
         val status = TextView(activity).apply {
             gravity = Gravity.CENTER
             textSize = 14f
@@ -56,7 +70,7 @@ object Qibla {
                 text = activity.getString(
                     R.string.qibla_bearing,
                     Prefs.cityLabel(activity).ifEmpty { Prefs.cityName(activity) },
-                    Math.round(bearing).toInt(),
+                    displayDegrees(bearing),
                 )
                 textSize = 16f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -83,12 +97,12 @@ object Qibla {
             status.text = if (accuracy in 0..1) activity.getString(R.string.qibla_calibrate) else ""
         }
         if (!compass.hasSensor) {
-            status.text = activity.getString(R.string.qibla_no_sensor, Math.round(bearing).toInt())
+            status.text = activity.getString(R.string.qibla_no_sensor, displayDegrees(bearing))
         }
     }
 
     /** A round compass: the dial turns with the phone, the arrow keeps pointing at the qibla. */
-    private class CompassView(context: Context, private val bearing: Double) : View(context), SensorEventListener {
+    private class CompassView(context: Context, private val bearing: Double, private val declination: Double = 0.0) : View(context), SensorEventListener {
         private val manager = context.getSystemService(SensorManager::class.java)
         private val rotation = manager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
         private val accel = manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
@@ -155,7 +169,8 @@ object Qibla {
             if (smoothed.isNaN()) { smoothX = x; smoothY = y; smoothed = raw }
             smoothX += (x - smoothX) * 0.15f
             smoothY += (y - smoothY) * 0.15f
-            azimuth = Math.toDegrees(atan2(smoothX.toDouble(), smoothY.toDouble())).toFloat()
+            // magnetic heading -> true heading
+            azimuth = (Math.toDegrees(atan2(smoothX.toDouble(), smoothY.toDouble())) + declination).toFloat()
             invalidate()
         }
 
@@ -191,7 +206,7 @@ object Qibla {
             canvas.restore()
             // degree readout in the middle
             textPaint.textSize = radius * 0.2f
-            canvas.drawText("${Math.round(bearing).toInt()}°", cx, cy + radius * 0.42f, textPaint)
+            canvas.drawText("${displayDegrees(bearing)}°", cx, cy + radius * 0.42f, textPaint)
         }
 
         private fun currentTextColor(): Int {

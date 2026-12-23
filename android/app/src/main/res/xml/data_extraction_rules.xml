@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings (which hold the chosen city) and per-widget settings stay out of
+     cloud backup; everything else may back up as before. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="settings.xml" />
+        <exclude domain="sharedpref" path="widgets.xml" />
+    </cloud-backup>
+</data-extraction-rules>

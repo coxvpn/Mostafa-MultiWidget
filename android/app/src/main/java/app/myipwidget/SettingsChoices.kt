@@ -22,6 +22,14 @@ class SettingsChoices(private val activity: Activity) {
 
     private fun dp(value: Int): Int = (value * activity.resources.displayMetrics.density).toInt()
 
+    /**
+     * The global layout/background only seed a newly added widget; a widget that is
+     * already placed keeps its own (long-press it to reconfigure). Said on the
+     * button itself, so the setting never looks broken.
+     */
+    fun newWidgetOnlySuffix(): String =
+        if (Prefs.language(activity) == "en") " (new widgets only)" else " (فقط ویجت جدید)"
+
     /** The sound-file picker came back: remember the chosen file. */
     fun onSoundPicked(data: Intent?) {
         val uri = data?.data ?: return
@@ -108,6 +116,7 @@ class SettingsChoices(private val activity: Activity) {
                 text = activity.getString(R.string.beep_slot, slot + 1)
                 isChecked = Prefs.beepOn(activity, slot)
             }
+            var paintWarning: () -> Unit = {}
             val time = Button(activity)
             fun showTime() {
                 time.text = "%02d:%02d".format(java.util.Locale.US, Prefs.beepHour(activity, slot), Prefs.beepMinute(activity, slot))
@@ -115,6 +124,7 @@ class SettingsChoices(private val activity: Activity) {
             showTime()
             on.setOnCheckedChangeListener { _, checked ->
                 Prefs.setBeepOn(activity, slot, checked)
+                paintWarning()
                 Beeper.schedule(activity)
             }
             time.setOnClickListener {
@@ -127,6 +137,22 @@ class SettingsChoices(private val activity: Activity) {
             top.addView(on, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             top.addView(time)
             box.addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+            // a beep that is on but has no day ticked never sounds: say so
+            val warning = TextView(activity).apply {
+                text = if (Prefs.language(activity) == "en")
+                    "⚠ No day is ticked, so this beep will never sound."
+                else
+                    "⚠ هیچ روزی تیک نخورده؛ این بیپ هیچ‌وقت صدا نمی‌دهد."
+                textSize = 13f
+                setTextColor(0xFFE5484D.toInt())
+                setPadding(0, dp(4), 0, 0)
+            }
+            paintWarning = {
+                warning.visibility =
+                    if (Prefs.beepOn(activity, slot) && Prefs.beepDays(activity, slot) == 0) View.VISIBLE else View.GONE
+            }
+            paintWarning()
+            box.addView(warning)
 
             val days = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
             for (i in 0 until 7) {
@@ -149,6 +175,7 @@ class SettingsChoices(private val activity: Activity) {
                 chip.setOnClickListener {
                     Prefs.setBeepDays(activity, slot, Prefs.beepDays(activity, slot) xor bit)
                     paint()
+                    paintWarning()
                     Beeper.schedule(activity)
                 }
                 days.addView(chip, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -166,7 +193,7 @@ class SettingsChoices(private val activity: Activity) {
             .setTitle(R.string.layout_title)
             .setSingleChoiceItems(activity.resources.getStringArray(R.array.layout_names), Prefs.layout(activity)) { dialog, which ->
                 Prefs.setLayout(activity, which)
-                button.text = activity.getString(R.string.layout_button, layoutName(which))
+                button.text = activity.getString(R.string.layout_button, layoutName(which)) + newWidgetOnlySuffix()
                 IpWidget.redrawFromCache(activity.applicationContext)
                 dialog.dismiss()
             }
@@ -213,7 +240,7 @@ class SettingsChoices(private val activity: Activity) {
             .setTitle(R.string.theme_title)
             .setSingleChoiceItems(activity.resources.getStringArray(R.array.theme_names), Prefs.theme(activity)) { dialog, which ->
                 Prefs.setTheme(activity, which)
-                button.text = activity.getString(R.string.theme_button, themeName(which))
+                button.text = activity.getString(R.string.theme_button, themeName(which)) + newWidgetOnlySuffix()
                 IpWidget.redrawFromCache(activity.applicationContext)
                 dialog.dismiss()
             }

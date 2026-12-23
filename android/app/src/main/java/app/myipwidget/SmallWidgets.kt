@@ -20,6 +20,12 @@ abstract class SmallWidgetProvider(private val kind: Int) : AppWidgetProvider() 
         NetWatch.start(context)
     }
 
+    override fun onDisabled(context: Context) {
+        // last widget of this kind removed: stop listening when no widget
+        // (main or small) and no notification needs the network watch any more
+        if (!IpWidget.hasAnyWidget(context) && !Prefs.anyNotice(context)) NetWatch.stop(context)
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         NetWatch.start(context)
         val pending = goAsync()
@@ -48,6 +54,10 @@ abstract class SmallWidgetProvider(private val kind: Int) : AppWidgetProvider() 
             }
         }
 
+        fun hasKind(context: Context, kind: Int): Boolean =
+            AppWidgetManager.getInstance(context)
+                .getAppWidgetIds(android.content.ComponentName(context, PROVIDERS[kind])).isNotEmpty()
+
         /** True when this widget id is one of the small ones; [kindOf] says which. */
         fun kindOf(context: Context, widgetId: Int): Int {
             val info = AppWidgetManager.getInstance(context).getAppWidgetInfo(widgetId) ?: return -1
@@ -68,18 +78,15 @@ abstract class SmallWidgetProvider(private val kind: Int) : AppWidgetProvider() 
 
         private fun build(context: Context, kind: Int, widgetId: Int, busy: Boolean): RemoteViews {
             val views = RemoteViews(context.packageName, LAYOUTS[kind])
-            views.setTextViewText(R.id.refresh, if (busy) "…" else "↻")
-            val refreshPending = PendingIntent.getBroadcast(
-                context, 0, Intent(context, IpWidget::class.java).setAction(IpWidget.ACTION_REFRESH),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            views.setOnClickPendingIntent(R.id.refresh, refreshPending)
+            views.setTextViewText(R.id.refresh, if (busy) "…" else if (IpWidget.dataStale(context)) "↻•" else "↻")
+            views.setOnClickPendingIntent(R.id.refresh, IpWidget.refreshPending(context))
             val open = when (kind) {
                 KIND_DOLLAR -> "rate"
                 KIND_WEATHER -> "weather"
                 else -> null   // azan opens the home page
             }
             val openIntent = Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             if (open != null) openIntent.putExtra("open", open)
             views.setOnClickPendingIntent(
                 R.id.root,
@@ -98,7 +105,8 @@ abstract class SmallWidgetProvider(private val kind: Int) : AppWidgetProvider() 
                     views.setTextViewText(
                         R.id.small_sub,
                         context.getString(R.string.widget_gold_label) + ": " + Rate.formatGold(Rate.cachedGold(context)) +
-                            " " + context.getString(R.string.widget_toman),
+                            " " + context.getString(R.string.widget_toman) +
+                            (if (IpWidget.rateStale(context)) " •" else ""),
                     )
                 }
                 KIND_WEATHER -> {
@@ -119,16 +127,18 @@ abstract class SmallWidgetProvider(private val kind: Int) : AppWidgetProvider() 
                     views.setTextViewText(
                         R.id.small_sub,
                         if (weather != null) {
-                            Weather.range(weather) + if (weather.aqi >= 0) "  •  AQI " + weather.aqi else ""
+                            Weather.range(weather) + (if (weather.aqi >= 0) "  •  AQI تقریبی " + weather.aqi else "") +
+                                (if (IpWidget.weatherStale(context)) " •" else "")
                         } else "",
                     )
                 }
                 else -> {
-                    val azan = if (WidgetPrefs.ownCity(context, widgetId)) {
-                        val lat = WidgetPrefs.cityLat(context, widgetId)
-                        val lon = WidgetPrefs.cityLon(context, widgetId)
-                        if (lat != null && lon != null) Prayer.nextAt(lat, lon) else Prayer.next(context)
-                    } else Prayer.next(context)
+                    val cityLat = if (WidgetPrefs.ownCity(context, widgetId)) WidgetPrefs.cityLat(context, widgetId)
+                        else Prefs.cityLat(context)
+                    val cityLon = if (WidgetPrefs.ownCity(context, widgetId)) WidgetPrefs.cityLon(context, widgetId)
+                        else Prefs.cityLon(context)
+                    val azan = if (cityLat != null && cityLon != null) Prayer.nextAt(cityLat, cityLon)
+                        else Prayer.next(context)
                     var city = if (WidgetPrefs.has(context, widgetId)) WidgetPrefs.cityName(context, widgetId) else Prefs.cityLabel(context)
                     if (city.length > 22) city = city.split("-", "،", ",").first().trim()
                     views.setTextViewText(R.id.small_title, "🕌 " + city)
@@ -136,13 +146,13 @@ abstract class SmallWidgetProvider(private val kind: Int) : AppWidgetProvider() 
                         views.setTextViewText(
                             R.id.small_value,
                             context.getString(R.string.azan_word) + " " + context.getString(azan.nameRes) +
-                                " " + Prayer.clockText(azan.time),
+                                " " + Prayer.clockText(azan.time, cityLat, cityLon),
                         )
                         views.setViewVisibility(R.id.small_count, View.VISIBLE)
                         views.setChronometerCountDown(R.id.small_count, true)
                         views.setChronometer(
                             R.id.small_count,
-                            SystemClock.elapsedRealtime() + (azan.time - System.currentTimeMillis()),
+                            SystemClock.elapsedRealtime() + (azan.time - System.currentTimeMillis()).coerceAtLeast(0L),
                             null, true,
                         )
                         IpWidget.schedulePrayerRedraw(context, azan.time)

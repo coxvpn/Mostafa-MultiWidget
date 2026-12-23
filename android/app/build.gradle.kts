@@ -11,8 +11,8 @@ android {
         applicationId = "app.myipwidget"
         minSdk = 26
         targetSdk = 35
-        versionCode = 121
-        versionName = "1.21.55"
+        versionCode = 124
+        versionName = "1.21.58"
     }
 
     // The private key: the build machine gets it from the repository's Secrets (see README), it is not in the code.

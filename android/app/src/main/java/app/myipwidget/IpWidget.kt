@@ -21,7 +21,8 @@ class IpWidget : AppWidgetProvider() {
     }
 
     override fun onDisabled(context: Context) {
-        if (!Prefs.anyNotice(context)) NetWatch.stop(context)
+        // last main widget gone: stop listening unless a small widget or the notification still needs it
+        if (!SmallWidgetProvider.hasAny(context) && !Prefs.anyNotice(context)) NetWatch.stop(context)
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
@@ -38,20 +39,31 @@ class IpWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            // the button on the widget: also look at the weather again if it is a few minutes old
+            // the button on the widget: also look at the weather again if it is a few minutes old.
+            // Token-checked and rate-limited: the receiver is exported for the
+            // system, but another app must not be able to spam refreshes.
             ACTION_REFRESH -> {
+                if (!validToken(context, intent)) return
+                val now = System.currentTimeMillis()
+                if (now - lastButtonRefresh.get() < BUTTON_MIN_GAP_MS) {
+                    redrawFromCache(context)
+                    return
+                }
+                lastButtonRefresh.set(now)
                 val pending = goAsync()
                 refresh(context, BUTTON_WEATHER_AGE_MS, force = true) { pending.finish() }
             }
             // a prayer call has come: show the next one
-            ACTION_PRAYER -> redrawFromCache(context)
+            ACTION_PRAYER -> if (validToken(context, intent)) redrawFromCache(context)
             // the delayed second look after a network change
             NetWatch.ACTION_LATER -> {
+                if (!validToken(context, intent)) return
                 val pending = goAsync()
                 refresh(context, force = true) { pending.finish() }
             }
             // the system says the connection changed
             NetWatch.ACTION_NET -> {
+                if (!validToken(context, intent)) return
                 if (!hasWidgets(context) && !Prefs.anyNotice(context)) {
                     NetWatch.stop(context)
                     return
@@ -67,6 +79,7 @@ class IpWidget : AppWidgetProvider() {
             }
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 SpeedService.sync(context)
+                Alerts.sync(context, force = true)   // alarms do not survive boot/update
                 Beeper.schedule(context)
                 Beeper.scheduleAzan(context)
                 if (hasWidgets(context)) {
@@ -75,6 +88,15 @@ class IpWidget : AppWidgetProvider() {
                     refresh(context) { pending.finish() }
                 }
             }
+            // clock, time zone or the exact-alarm permission changed: every
+            // armed azan/beep moment may now be wrong, so re-arm them all
+            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
+            android.app.AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
+                Beeper.schedule(context)
+                Beeper.scheduleAzan(context)
+                Alerts.sync(context)
+                redrawFromCache(context)
+            }
             else -> super.onReceive(context, intent)
         }
     }
@@ -82,6 +104,30 @@ class IpWidget : AppWidgetProvider() {
     companion object {
         const val ACTION_REFRESH = "app.myipwidget.REFRESH"
         const val ACTION_PRAYER = "app.myipwidget.PRAYER"
+        const val EXTRA_TOKEN = "app.myipwidget.TOKEN"
+        private const val BUTTON_MIN_GAP_MS = 5_000L
+        private val lastButtonRefresh = AtomicLong(0L)
+
+        /** Per-install secret in our own refresh/prayer/network broadcasts (receiver is exported). */
+        fun token(context: Context): String {
+            val prefs = context.applicationContext.getSharedPreferences("widget_token", Context.MODE_PRIVATE)
+            var value = prefs.getString("token", null)
+            if (value.isNullOrEmpty()) {
+                value = java.util.UUID.randomUUID().toString()
+                prefs.edit().putString("token", value).apply()
+            }
+            return value
+        }
+
+        private fun validToken(context: Context, intent: Intent): Boolean =
+            intent.getStringExtra(EXTRA_TOKEN) == token(context)
+
+        /** The refresh button's pending intent, shared by the main and small widgets. */
+        fun refreshPending(context: Context): PendingIntent = PendingIntent.getBroadcast(
+            context, 0,
+            Intent(context, IpWidget::class.java).setAction(ACTION_REFRESH).putExtra(EXTRA_TOKEN, token(context)),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         private val AQI_BACKGROUNDS = intArrayOf(
             R.drawable.aqi_bg_0, R.drawable.aqi_bg_1, R.drawable.aqi_bg_2, R.drawable.aqi_bg_3, R.drawable.aqi_bg_4, R.drawable.aqi_bg_5,
         )
@@ -106,6 +152,54 @@ class IpWidget : AppWidgetProvider() {
             return manager.getAppWidgetIds(ComponentName(context, IpWidget::class.java)).isNotEmpty() ||
                 SmallWidgetProvider.hasAny(context)
         }
+
+        fun hasAnyWidget(context: Context): Boolean = hasWidgets(context)
+
+        private fun hasMainWidgets(context: Context): Boolean =
+            AppWidgetManager.getInstance(context)
+                .getAppWidgetIds(ComponentName(context, IpWidget::class.java)).isNotEmpty()
+
+        /**
+         * Who actually shows the weather / the dollar right now. Refreshing is
+         * driven by these consumers, not by the main widget's switches alone:
+         * turning weather or the rate off on the main widget must not freeze
+         * the small weather/dollar widgets or the notification lines.
+         */
+        fun needsWeather(context: Context): Boolean =
+            (hasMainWidgets(context) && Prefs.showWeather(context)) ||
+                SmallWidgetProvider.hasKind(context, SmallWidgetProvider.KIND_WEATHER) ||
+                (Prefs.anyNotice(context) && Prefs.noticeTemp(context)) ||
+                Prefs.rainAlert(context)
+
+        fun needsRate(context: Context): Boolean =
+            (hasMainWidgets(context) && (Prefs.showRate(context) || Prefs.showGold(context))) ||
+                SmallWidgetProvider.hasKind(context, SmallWidgetProvider.KIND_DOLLAR) ||
+                (Prefs.anyNotice(context) && Prefs.noticeRate(context))
+
+        fun needsUsage(context: Context): Boolean =
+            (hasMainWidgets(context) && Prefs.showUsage(context)) ||
+                (Prefs.anyNotice(context) && Prefs.noticeUsage(context))
+
+        private const val STALE_MS = 60 * 60 * 1000L
+
+        private fun staleAt(at: Long): Boolean =
+            at <= 0L || System.currentTimeMillis() - at > STALE_MS
+
+        fun rateStale(context: Context): Boolean =
+            Rate.cached(context) != null && staleAt(Rate.cachedAt(context))
+
+        fun weatherStale(context: Context): Boolean =
+            Weather.cached(context) != null && staleAt(Weather.cachedAt(context))
+
+        fun ipStale(context: Context): Boolean =
+            IpLookup.load(context) != null && !IpLookup.isOffline(context) &&
+                IpLookup.cacheAgeMs(context) > STALE_MS
+
+        /** Any shown data (dollar/weather/IP) older than an hour: the widget shows a small dot. */
+        fun dataStale(context: Context): Boolean =
+            (needsRate(context) && rateStale(context)) ||
+                (needsWeather(context) && weatherStale(context)) ||
+                ipStale(context)
 
         fun describeCached(context: Context): Display {
             return IpLookup.cachedDisplay(context)
@@ -152,11 +246,16 @@ class IpWidget : AppWidgetProvider() {
                         render(app, if (info != null) IpLookup.describe(app, info) else IpLookup.offline(app), busy = true)
                     }
                     try {
-                        if (info != null) {
-                            Weather.refreshIfStale(app, weatherMaxAgeMs)
-                            Rate.refreshIfStale(app, weatherMaxAgeMs)
+                        // Independent of the IP lookup: a failed IP answer must
+                        // not freeze the weather/dollar, and each extra is
+                        // refreshed for whoever actually shows it (small
+                        // widgets and notification included), not only when
+                        // the main widget has it switched on.
+                        if (NetWatch.isOnline(app)) {
+                            if (needsWeather(app)) Weather.refreshIfStale(app, weatherMaxAgeMs)
+                            if (needsRate(app)) Rate.refreshIfStale(app, weatherMaxAgeMs)
                         }
-                        Usage.update(app)
+                        if (needsUsage(app)) Usage.update(app)
                     } catch (e: Exception) {
                         // the extras are optional
                     }
@@ -188,6 +287,9 @@ class IpWidget : AppWidgetProvider() {
             views.setInt(R.id.root, "setBackgroundResource", look.bg)
             val texts = arrayListOf(R.id.clock, R.id.date, R.id.country, R.id.wifi, R.id.sim, R.id.rate, R.id.refresh)
             if (layout == 4) texts.addAll(intArrayOf(R.id.sun, R.id.weather, R.id.city_label).toList())   // layout 3 keeps white text on its sky tile
+            // layout 3's city sits on the coloured sky tile: always white there,
+            // whatever theme was forced (a light theme made it unreadable)
+            if (layout == 3) views.setTextColor(R.id.city_label, 0xFFFFFFFF.toInt())
             for (id in texts) views.setTextColor(id, look.text)
             for (id in intArrayOf(R.id.date2, R.id.lbl_rate, R.id.prayer_label)) views.setTextColor(id, look.dim)
             views.setInt(R.id.prayer_time, "setTextColor", look.prayer)
@@ -211,7 +313,9 @@ class IpWidget : AppWidgetProvider() {
         private fun applyTheme(context: Context, views: RemoteViews, theme: Int = Prefs.theme(context)) {
             val look = look(theme) ?: return
             views.setInt(R.id.root, "setBackgroundResource", look.bg)
-            for (id in intArrayOf(R.id.weather, R.id.date, R.id.country, R.id.country2, R.id.ip, R.id.wifi, R.id.sim, R.id.refresh, R.id.clock)) {
+            // city_label included: it used to keep the phone-mode dim colour,
+            // unreadable when a forced theme disagreed with the phone mode
+            for (id in intArrayOf(R.id.weather, R.id.date, R.id.country, R.id.country2, R.id.city_label, R.id.ip, R.id.wifi, R.id.sim, R.id.refresh, R.id.clock)) {
                 views.setTextColor(id, look.text)
             }
             for (id in intArrayOf(R.id.date2, R.id.detail)) views.setTextColor(id, look.dim)
@@ -223,6 +327,28 @@ class IpWidget : AppWidgetProvider() {
             views.setInt(R.id.prayer_time, "setTextColor", look.prayer)
             views.setInt(R.id.refresh, "setBackgroundResource", look.button)
             views.setInt(R.id.info, "setBackgroundResource", look.panel)
+        }
+
+        /**
+         * Layouts 1/2 have their own coloured tiles; the chosen theme used to
+         * have no effect there at all. It now sets the root background, the
+         * refresh button, and the texts that sit directly on the root (layout
+         * 1's country/clock/usage row). Texts on the tiles keep the tiles'
+         * own readable colours (white on sky/dollar, dark on the date tile;
+         * layout 2's country sits on its blue tile, so it stays white).
+         */
+        private fun applyTileTheme(views: RemoteViews, layout: Int, theme: Int) {
+            val look = look(theme) ?: return
+            views.setInt(R.id.root, "setBackgroundResource", look.bg)
+            views.setTextColor(R.id.refresh, look.text)
+            views.setInt(R.id.refresh, "setBackgroundResource", look.button)
+            if (layout == 1) {
+                for (id in intArrayOf(R.id.country, R.id.clock, R.id.wifi, R.id.sim)) {
+                    views.setTextColor(id, look.text)
+                }
+                views.setInt(R.id.icon_wifi, "setColorFilter", look.text)
+                views.setInt(R.id.icon_sim, "setColorFilter", look.text)
+            }
         }
 
         /** Background and text colours of a small widget, from its own theme choice. */
@@ -246,28 +372,80 @@ class IpWidget : AppWidgetProvider() {
             return "IPv6 " + groups[0] + ":" + groups[1] + "\u2026" + groups.last()
         }
 
+        // Every widget (main + small, each possibly with its own city) notes
+        // its next call during one render; afterwards ONE alarm is armed for
+        // the single nearest call. Before, each widget overwrote the same
+        // alarm, so the last widget drawn won and earlier calls were missed.
+        private val prayerCandidates = java.util.Collections.synchronizedList(ArrayList<Long>())
+        @Volatile private var collectingPrayer = false
+
+        private fun prayerPending(context: Context): PendingIntent = PendingIntent.getBroadcast(
+            context, 9,
+            Intent(context, IpWidget::class.java).setAction(ACTION_PRAYER).putExtra(EXTRA_TOKEN, token(context)),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
         /** Wakes the widget up when the prayer call comes, so it can switch to the next one. */
         fun schedulePrayerRedraw(context: Context, at: Long) {
+            if (collectingPrayer) {
+                if (at > System.currentTimeMillis()) prayerCandidates.add(at)
+                return
+            }
+            armPrayerRedraw(context, at)
+        }
+
+        private fun armPrayerRedraw(context: Context, at: Long?) {
             try {
                 val alarms = context.getSystemService(AlarmManager::class.java) ?: return
-                val pending = PendingIntent.getBroadcast(
-                    context, 9, Intent(context, IpWidget::class.java).setAction(ACTION_PRAYER),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-                alarms.setAndAllowWhileIdle(AlarmManager.RTC, at + 2000L, pending)
+                val pending = prayerPending(context)
+                alarms.cancel(pending)
+                if (at != null && at > System.currentTimeMillis()) {
+                    alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at + 2000L, pending)
+                }
             } catch (e: Exception) {
                 // the widget is then redrawn at its next normal update
             }
         }
 
+        private fun beginPrayerCollect() {
+            synchronized(prayerCandidates) { prayerCandidates.clear() }
+            collectingPrayer = true
+        }
+
+        private fun finishPrayerCollect(context: Context) {
+            collectingPrayer = false
+            val nearest = synchronized(prayerCandidates) { prayerCandidates.minOrNull() }
+            armPrayerRedraw(context, nearest)
+        }
+
         private val cityRefreshing = java.util.Collections.synchronizedSet(HashSet<Int>())
 
+        private val renderLock = Any()
+
         fun render(context: Context, display: Display, busy: Boolean = false) {
-            // the small single-purpose widgets share this data and refresh cycle
-            SmallWidgetProvider.renderAll(context, busy)
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, IpWidget::class.java))
-            if (ids.isEmpty()) return
+            // renders arrive from several threads; the prayer-candidate
+            // collection must not interleave between two of them
+            synchronized(renderLock) { renderLocked(context, display, busy) }
+        }
+
+        private fun renderLocked(context: Context, display: Display, busy: Boolean) {
+            beginPrayerCollect()
+            try {
+                // the small single-purpose widgets share this data and refresh cycle
+                SmallWidgetProvider.renderAll(context, busy)
+                val manager = AppWidgetManager.getInstance(context)
+                val ids = manager.getAppWidgetIds(ComponentName(context, IpWidget::class.java))
+                if (ids.isEmpty()) return
+                renderMain(context, display, busy, manager, ids)
+            } finally {
+                finishPrayerCollect(context)
+            }
+        }
+
+        private fun renderMain(
+            context: Context, display: Display, busy: Boolean,
+            manager: AppWidgetManager, ids: IntArray,
+        ) {
             // every widget instance is drawn with its own layout, theme and city;
             // one that was never configured follows the app settings, as before
             for (id in ids) {
@@ -320,7 +498,7 @@ class IpWidget : AppWidgetProvider() {
             views.setViewVisibility(R.id.clock, if (clock || glass) View.VISIBLE else View.GONE)   // the glass layouts are built around the clock
             views.setTextViewText(R.id.flag, display.flag)
             views.setTextViewText(R.id.country, display.title)
-            views.setTextViewText(R.id.refresh, if (busy) "…" else "↻")
+            views.setTextViewText(R.id.refresh, if (busy) "…" else if (dataStale(context)) "↻•" else "↻")   // • = data over an hour old
 
             // what to show, as chosen in the app
             val showWeather = Prefs.showWeather(context) && WidgetPrefs.hasCity(context, widgetId)
@@ -362,7 +540,7 @@ class IpWidget : AppWidgetProvider() {
             if (showWeather && Prefs.showAqi(context) && aqi >= 0) {
                 val level = Weather.aqiLevel(aqi)
                 views.setViewVisibility(R.id.aqi, View.VISIBLE)
-                views.setTextViewText(R.id.aqi, if (glass) "AQI: $aqi" else "AQI $aqi")
+                views.setTextViewText(R.id.aqi, if (glass) "AQI تقریبی: $aqi" else "AQI تقریبی $aqi")
                 views.setInt(R.id.aqi, "setBackgroundResource", AQI_BACKGROUNDS[level])
                 views.setTextColor(R.id.aqi, if (level == 1 || level == 2) 0xFF222222.toInt() else 0xFFFFFFFF.toInt())
             } else {
@@ -391,8 +569,8 @@ class IpWidget : AppWidgetProvider() {
                     ),
                 )
                 views.setChronometerCountDown(R.id.prayer_time, true)
-                views.setChronometer(R.id.prayer_time, SystemClock.elapsedRealtime() + left, null, true)
-                schedulePrayerRedraw(context, azan.time)
+                views.setChronometer(R.id.prayer_time, SystemClock.elapsedRealtime() + left.coerceAtLeast(0L), null, true)
+                if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) schedulePrayerRedraw(context, azan.time)
             } else {
                 views.setViewVisibility(R.id.prayer_row, View.GONE)
             }
@@ -452,24 +630,25 @@ class IpWidget : AppWidgetProvider() {
             val widgetTheme = WidgetPrefs.theme(context, widgetId)
             if (!styled) applyTheme(context, views, widgetTheme)
             if (glass) applyGlassTheme(context, views, layout, widgetTheme)
+            if (layout == 1 || layout == 2) applyTileTheme(views, layout, widgetTheme)
 
-            val refreshIntent = Intent(context, IpWidget::class.java).setAction(ACTION_REFRESH)
-            val refreshPending = PendingIntent.getBroadcast(
-                context, 0, refreshIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            views.setOnClickPendingIntent(R.id.refresh, refreshPending(context))
+
+            // tapping the rest of the widget opens the app (never stacks a second copy)
+            val openIntent = Intent(context, MainActivity::class.java).addFlags(
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
             )
-            views.setOnClickPendingIntent(R.id.refresh, refreshPending)
-
-            // tapping the rest of the widget opens the app
             val openPending = PendingIntent.getActivity(
-                context, 3, Intent(context, MainActivity::class.java),
+                context, 3, openIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             views.setOnClickPendingIntent(R.id.root, openPending)
 
             // the weather opens its details, the dollar opens its chart
             fun openWith(code: Int, what: String) = PendingIntent.getActivity(
-                context, code, Intent(context, MainActivity::class.java).putExtra("open", what),
+                context, code,
+                Intent(context, MainActivity::class.java).putExtra("open", what)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val weatherPending = openWith(4, "weather")

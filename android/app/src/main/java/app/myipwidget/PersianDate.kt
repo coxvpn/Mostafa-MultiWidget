@@ -35,17 +35,29 @@ object PersianDate {
         return Triple(jy, jm, jd)
     }
 
-    fun monthName(month: Int): String = MONTHS[month - 1]
+    fun monthName(month: Int): String = MONTHS.getOrElse(month - 1) { "" }
 
-    /** Days added to the lunar date (the setting; loaded when the app starts). */
-    @Volatile var hijriShift: Int = 0
+    /**
+     * Days added to the lunar date before it is shown (the user's setting;
+     * loaded when the app starts, default -1).
+     *
+     * Why -1 by default: the phone's HijrahDate is the Umm al-Qura calendar,
+     * which regularly runs one day ahead of the lunar date officially
+     * announced in Iran (month starts there follow the sighting/announcement,
+     * not the Saudi calculation). Shifting back one day makes the shown date
+     * match the Iranian calendar on most days; it is an approximation, not a
+     * guarantee, which is why it stays a user setting rather than a fixed
+     * correction. Occasions use the same shift, so holidays and the shown
+     * date never disagree with each other.
+     */
+    @Volatile var hijriShift: Int = -1
 
     private val HIJRI_MONTHS = arrayOf(
         "محرم", "صفر", "ربیع‌الاول", "ربیع‌الثانی", "جمادی‌الاول", "جمادی‌الثانی",
         "رجب", "شعبان", "رمضان", "شوال", "ذی‌القعده", "ذی‌الحجه",
     )
 
-    fun hijriMonthName(month: Int): String = HIJRI_MONTHS[month - 1]
+    fun hijriMonthName(month: Int): String = HIJRI_MONTHS.getOrElse(month - 1) { "" }
 
     /** (year, month, day) of the Islamic calendar (Umm al-Qura), or null if the phone has none. */
     fun hijri(cal: Calendar): Triple<Int, Int, Int>? = try {
@@ -62,7 +74,7 @@ object PersianDate {
     }
 
     /** [index] 0 = Saturday ... 6 = Friday. */
-    fun weekdayName(index: Int): String = DAYS[index]
+    fun weekdayName(index: Int): String = DAYS.getOrElse(index) { "" }
 
     /** The Gregorian date (at noon, local time) of a Persian date. */
     fun toGregorian(jy: Int, jm: Int, jd: Int): Calendar {
@@ -79,6 +91,9 @@ object PersianDate {
         }
         return cal
     }
+
+    /** True when Esfand of [jy] has 30 days. */
+    fun isLeapYear(jy: Int): Boolean = daysInMonth(jy, 12) == 30
 
     fun daysInMonth(jy: Int, jm: Int): Int = when {
         jm <= 6 -> 31

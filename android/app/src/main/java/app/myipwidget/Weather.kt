@@ -18,12 +18,37 @@ class Forecast(
     val sunrise: String? = null, val sunset: String? = null,
 )
 
-/** [max] and [min] are today's highest and lowest temperature; [aqi] is the US air-quality index, or -1 when unknown. */
+/**
+ * [max] and [min] are today's highest and lowest temperature, or NaN when the
+ * feed did not give them (never invented from the current temperature).
+ * [aqi] is the US air-quality index from Open-Meteo's model — an approximate
+ * value («AQI تقریبی»), not a station measurement — or -1 when unknown.
+ */
 data class WeatherInfo(val temp: Double, val code: Int, val max: Double, val min: Double, val aqi: Int)
 
 /** Temperature for a city the person chose (Open-Meteo: free, no key). */
 object Weather {
     const val FRESH_MS = 25 * 60 * 1000L
+
+    /** After a failed fetch, wait this long before trying again (no retry loop while offline). */
+    const val FAILURE_BACKOFF_MS = 5 * 60 * 1000L
+
+    /** How long a known AQI may be kept when a later fetch cannot read a new one. */
+    private const val AQI_KEEP_MS = 3 * 60 * 60 * 1000L
+
+    /** Single-flight: one weather fetch at a time, so a slow answer cannot race a newer one. */
+    private val lock = Any()
+    private val forecastLock = Any()
+    private val precipLock = Any()
+
+    /**
+     * Coordinates are sent rounded to 2 decimals (about 1 km): the forecast is
+     * the same, and the exact position of the phone is not shared.
+     */
+    private fun coord(value: Double): String = "%.2f".format(Locale.US, value)
+
+    private fun samePlace(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Boolean =
+        coord(lat1) == coord(lat2) && coord(lon1) == coord(lon2)
 
     /** Cities matching a name: a list (maybe empty), or null when the search could not be made. */
     fun search(query: String): List<City>? {
@@ -59,8 +84,8 @@ object Weather {
     }
 
     fun fetch(lat: Double, lon: Double): WeatherInfo? {
-        val url = "https://api.open-meteo.com/v1/forecast?latitude=" + "%.4f".format(Locale.US, lat) +
-            "&longitude=" + "%.4f".format(Locale.US, lon) +
+        val url = "https://api.open-meteo.com/v1/forecast?latitude=" + coord(lat) +
+            "&longitude=" + coord(lon) +
             "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min" +
             "&forecast_days=1&timezone=auto"
         val body = IpLookup.httpGet(url) ?: return null
@@ -68,14 +93,21 @@ object Weather {
             val json = JSONObject(body)
             val current = json.getJSONObject("current")
             val temp = current.getDouble("temperature_2m")
-            var max = temp
-            var min = temp
+            if (temp.isNaN() || temp < -90.0 || temp > 65.0) return null
+            // today's high/low only when the feed really gives them; a partial
+            // answer must not fabricate a range out of the current temperature
+            var max = Double.NaN
+            var min = Double.NaN
             try {
                 val daily = json.getJSONObject("daily")
-                max = daily.getJSONArray("temperature_2m_max").getDouble(0)
-                min = daily.getJSONArray("temperature_2m_min").getDouble(0)
+                val hi = daily.getJSONArray("temperature_2m_max").getDouble(0)
+                val lo = daily.getJSONArray("temperature_2m_min").getDouble(0)
+                if (!hi.isNaN() && !lo.isNaN() && hi >= lo && hi in -90.0..65.0 && lo in -90.0..65.0) {
+                    max = hi
+                    min = lo
+                }
             } catch (e: Exception) {
-                // only the current temperature is known
+                // only the current temperature is known: max/min stay NaN
             }
             WeatherInfo(temp, current.getInt("weather_code"), max, min, fetchAqi(lat, lon))
         } catch (e: Exception) {
@@ -87,11 +119,10 @@ object Weather {
 
     private fun isSnow(code: Int) = code in 71..77 || code in 85..86
 
-    /** Rain or snow in the next three hours: (1 rain / 2 snow, hours from now), or null for none (or when it cannot be read). */
     /** The next 24 hours and the next 7 days. Call from a background thread. */
     fun fetchForecast(lat: Double, lon: Double): Forecast? {
-        val url = "https://api.open-meteo.com/v1/forecast?latitude=" + "%.4f".format(Locale.US, lat) +
-            "&longitude=" + "%.4f".format(Locale.US, lon) +
+        val url = "https://api.open-meteo.com/v1/forecast?latitude=" + coord(lat) +
+            "&longitude=" + coord(lon) +
             "&current=apparent_temperature,relative_humidity_2m,wind_speed_10m" +
             "&hourly=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset" +
             "&forecast_days=7&timezone=auto"
@@ -148,9 +179,29 @@ object Weather {
         }
     }
 
+    /**
+     * [fetchForecast] with failure backoff: after a failed attempt, calls for
+     * the same place within [FAILURE_BACKOFF_MS] return null at once instead of
+     * downloading again (reopening the weather tab offline must not retry in a
+     * loop). Single-flight. Call from a background thread.
+     */
+    fun fetchForecast(context: Context, lat: Double, lon: Double): Forecast? = synchronized(forecastLock) {
+        val p = prefs(context)
+        val attemptKey = coordKey(lat, lon) + "_forecast_attempt"
+        val okKey = coordKey(lat, lon) + "_forecast_ok"
+        val now = System.currentTimeMillis()
+        val attempt = p.getLong(attemptKey, 0L)
+        if (attempt > p.getLong(okKey, 0L) && now - attempt in 0 until FAILURE_BACKOFF_MS) return null
+        p.edit().putLong(attemptKey, now).apply()
+        val forecast = fetchForecast(lat, lon)
+        if (forecast != null) p.edit().putLong(okKey, System.currentTimeMillis()).apply()
+        forecast
+    }
+
+    /** Rain or snow in the next three hours: (1 rain / 2 snow, hours from now), or null for none (or when it cannot be read). */
     fun fetchPrecip(lat: Double, lon: Double): Pair<Int, Int>? {
-        val url = "https://api.open-meteo.com/v1/forecast?latitude=" + "%.4f".format(Locale.US, lat) +
-            "&longitude=" + "%.4f".format(Locale.US, lon) + "&hourly=weather_code&forecast_days=2&timezone=auto"
+        val url = "https://api.open-meteo.com/v1/forecast?latitude=" + coord(lat) +
+            "&longitude=" + coord(lon) + "&hourly=weather_code&forecast_days=2&timezone=auto"
         val body = IpLookup.httpGet(url) ?: return null
         return try {
             val json = JSONObject(body)
@@ -177,26 +228,32 @@ object Weather {
     }
 
     /** Looks at the next hours (at most every 25 minutes) and raises the alert. Call from a background thread. */
-    fun checkPrecip(context: Context) {
+    fun checkPrecip(context: Context) = synchronized(precipLock) {
         if (!Prefs.rainAlert(context)) return
         val lat = Prefs.cityLat(context) ?: return
         val lon = Prefs.cityLon(context) ?: return
         val p = prefs(context)
         val age = System.currentTimeMillis() - p.getLong("precip_time", 0L)
         if (age in 0..FRESH_MS) return
+        // the attempt is recorded before the fetch, so a failure also waits
+        // the full interval instead of retrying on every check
         p.edit().putLong("precip_time", System.currentTimeMillis()).apply()
         val found = fetchPrecip(lat, lon) ?: return
+        // the city may have changed while fetching: do not alert for the old one
+        val nowLat = Prefs.cityLat(context)
+        val nowLon = Prefs.cityLon(context)
+        if (nowLat == null || nowLon == null || !samePlace(lat, lon, nowLat, nowLon)) return
         Alerts.rain(context, found.first, found.second)
     }
 
-    /** Air quality (US AQI) from Open-Meteo; -1 when it cannot be read. */
+    /** Air quality (US AQI, model value — approximate) from Open-Meteo; -1 when it cannot be read. */
     private fun fetchAqi(lat: Double, lon: Double): Int {
-        val url = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + "%.4f".format(Locale.US, lat) +
-            "&longitude=" + "%.4f".format(Locale.US, lon) + "&current=us_aqi&timezone=auto"
+        val url = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + coord(lat) +
+            "&longitude=" + coord(lon) + "&current=us_aqi&timezone=auto"
         val body = IpLookup.httpGet(url) ?: return -1
         return try {
             val value = JSONObject(body).getJSONObject("current").optDouble("us_aqi", Double.NaN)
-            if (value.isNaN() || value < 0) -1 else Math.round(value).toInt()
+            if (value.isNaN() || value < 0 || value > 1000) -1 else Math.round(value).toInt()
         } catch (e: Exception) {
             -1
         }
@@ -206,19 +263,34 @@ object Weather {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences("weather", Context.MODE_PRIVATE)
 
+    /**
+     * The saved weather of the chosen city. The cache carries its coordinates:
+     * if they no longer match the chosen city (the city changed while a fetch
+     * was in flight), the old city's weather is not shown for the new one.
+     */
     fun cached(context: Context): WeatherInfo? {
         val p = prefs(context)
         if (!p.contains("temp")) return null
+        val savedLat = p.getString("lat", null)?.toDoubleOrNull()
+        val savedLon = p.getString("lon", null)?.toDoubleOrNull()
+        val cityLat = Prefs.cityLat(context)
+        val cityLon = Prefs.cityLon(context)
+        if (savedLat != null && savedLon != null && cityLat != null && cityLon != null &&
+            !samePlace(savedLat, savedLon, cityLat, cityLon)
+        ) return null
         val temp = p.getFloat("temp", 0f).toDouble()
         return WeatherInfo(
             temp, p.getInt("code", 0),
-            p.getFloat("max", temp.toFloat()).toDouble(), p.getFloat("min", temp.toFloat()).toDouble(),
+            p.getFloat("max", Float.NaN).toDouble(), p.getFloat("min", Float.NaN).toDouble(),
             p.getInt("aqi", -1),
         )
     }
 
     /** When the saved weather was read (0 = never), for the "10 minutes ago" line. */
     fun cachedAt(context: Context): Long = prefs(context).getLong("time", 0L)
+
+    /** When the saved weather was read (epoch ms, 0 = never), for a staleness indicator. */
+    fun weatherUpdatedAt(context: Context): Long = cachedAt(context)
 
     private fun coordKey(lat: Double, lon: Double) =
         "w_" + String.format(Locale.US, "%.2f_%.2f", lat, lon)
@@ -236,16 +308,46 @@ object Weather {
     fun cachedForAt(context: Context, lat: Double, lon: Double): Long =
         prefs(context).getLong(coordKey(lat, lon) + "_time", 0L)
 
+    /** True when the last attempt for [attemptKey] failed and the backoff has not run out yet. */
+    private fun backingOff(p: android.content.SharedPreferences, attemptKey: String, okAt: Long): Boolean {
+        val attempt = p.getLong(attemptKey, 0L)
+        return attempt > okAt && System.currentTimeMillis() - attempt in 0 until FAILURE_BACKOFF_MS
+    }
+
+    /**
+     * A partial fetch (temperature read, AQI not) must not clear a known AQI:
+     * the previous value for the same place is kept while it is still young.
+     */
+    private fun withKeptAqi(info: WeatherInfo, previous: WeatherInfo?, previousAt: Long): WeatherInfo {
+        if (info.aqi >= 0 || previous == null || previous.aqi < 0) return info
+        if (System.currentTimeMillis() - previousAt !in 0..AQI_KEEP_MS) return info
+        return info.copy(aqi = previous.aqi)
+    }
+
+    /**
+     * Writes [info] to the per-place cache, unless a newer reading landed while
+     * this fetch was in flight (compare-and-write on the fetch start time).
+     */
+    private fun writeFor(context: Context, lat: Double, lon: Double, info: WeatherInfo, fetchStartedAt: Long) {
+        val p = prefs(context)
+        if (cachedForAt(context, lat, lon) > fetchStartedAt) return
+        val kept = withKeptAqi(info, cachedFor(context, lat, lon), cachedForAt(context, lat, lon))
+        p.edit()
+            .putString(coordKey(lat, lon), "${kept.temp};${kept.code};${kept.max};${kept.min};${kept.aqi}")
+            .putLong(coordKey(lat, lon) + "_time", System.currentTimeMillis())
+            .apply()
+    }
+
     /** Reads the weather for one place if the saved copy is old. Background thread only. */
-    fun refreshForIfStale(context: Context, lat: Double, lon: Double, maxAgeMs: Long = FRESH_MS) {
+    fun refreshForIfStale(context: Context, lat: Double, lon: Double, maxAgeMs: Long = FRESH_MS) = synchronized(lock) {
         val p = prefs(context)
         val age = System.currentTimeMillis() - cachedForAt(context, lat, lon)
         if (cachedFor(context, lat, lon) != null && age in 0..maxAgeMs) return
+        if (backingOff(p, coordKey(lat, lon) + "_attempt", cachedForAt(context, lat, lon))) return
+        val startedAt = System.currentTimeMillis()
+        p.edit().putLong(coordKey(lat, lon) + "_attempt", startedAt).apply()
         val info = fetch(lat, lon) ?: return
-        p.edit()
-            .putString(coordKey(lat, lon), "${info.temp};${info.code};${info.max};${info.min};${info.aqi}")
-            .putLong(coordKey(lat, lon) + "_time", System.currentTimeMillis())
-            .apply()
+        writeFor(context, lat, lon, info, startedAt)
     }
 
     fun clear(context: Context) {
@@ -253,25 +355,40 @@ object Weather {
     }
 
     /** Looks the weather up again if the saved one is older than [maxAgeMs]. Call from a background thread. */
-    fun refreshIfStale(context: Context, maxAgeMs: Long = FRESH_MS) {
+    fun refreshIfStale(context: Context, maxAgeMs: Long = FRESH_MS) = synchronized(lock) {
         if (!Prefs.showWeather(context)) return
         val lat = Prefs.cityLat(context) ?: return
         val lon = Prefs.cityLon(context) ?: return
         val p = prefs(context)
         val age = System.currentTimeMillis() - p.getLong("time", 0L)
-        if (p.contains("temp") && age in 0..maxAgeMs) return
+        if (cached(context) != null && age in 0..maxAgeMs) return
+        // the backoff belongs to the place that failed: a newly chosen city
+        // is fetched at once instead of waiting out the old city's backoff
+        val attemptLat = p.getString("attempt_lat", null)?.toDoubleOrNull()
+        val attemptLon = p.getString("attempt_lon", null)?.toDoubleOrNull()
+        val sameAttemptPlace = attemptLat != null && attemptLon != null && samePlace(lat, lon, attemptLat, attemptLon)
+        if (sameAttemptPlace && backingOff(p, "attempt", p.getLong("time", 0L))) return
+        val startedAt = System.currentTimeMillis()
+        p.edit().putLong("attempt", startedAt).putString("attempt_lat", coord(lat)).putString("attempt_lon", coord(lon)).apply()
         val info = fetch(lat, lon) ?: return
-        // the same reading also goes to the per-place cache, for widgets of this city
+        // the per-place cache is keyed by coordinates, so it is safe either way
+        writeFor(context, lat, lon, info, startedAt)
+        // the main cache is the chosen city's weather: write it only if the
+        // city is still the one this fetch was for, and no newer reading
+        // landed meanwhile (a slow answer for the old city must not overwrite)
+        val nowLat = Prefs.cityLat(context)
+        val nowLon = Prefs.cityLon(context)
+        if (nowLat == null || nowLon == null || !samePlace(lat, lon, nowLat, nowLon)) return
+        if (p.getLong("time", 0L) > startedAt) return
+        val kept = withKeptAqi(info, cached(context), p.getLong("time", 0L))
         p.edit()
-            .putString(coordKey(lat, lon), "${info.temp};${info.code};${info.max};${info.min};${info.aqi}")
-            .putLong(coordKey(lat, lon) + "_time", System.currentTimeMillis())
-            .apply()
-        p.edit()
-            .putFloat("temp", info.temp.toFloat())
-            .putInt("code", info.code)
-            .putFloat("max", info.max.toFloat())
-            .putFloat("min", info.min.toFloat())
-            .putInt("aqi", info.aqi)
+            .putFloat("temp", kept.temp.toFloat())
+            .putInt("code", kept.code)
+            .putFloat("max", kept.max.toFloat())
+            .putFloat("min", kept.min.toFloat())
+            .putInt("aqi", kept.aqi)
+            .putString("lat", coord(lat))
+            .putString("lon", coord(lon))
             .putLong("time", System.currentTimeMillis())
             .apply()
     }
@@ -301,12 +418,12 @@ object Weather {
 
     fun format(info: WeatherInfo): String = symbol(info.code) + " " + Math.round(info.temp) + "°C"
 
-    /** "▲12° ▼3°": today's highest and lowest. */
-    fun range(info: WeatherInfo): String = high(info) + " " + low(info)
+    /** "▲12° ▼3°": today's highest and lowest; empty when they are not known. */
+    fun range(info: WeatherInfo): String = listOf(high(info), low(info)).filter { it.isNotEmpty() }.joinToString(" ")
 
-    fun high(info: WeatherInfo): String = "\u25B2" + Math.round(info.max) + "\u00B0"
+    fun high(info: WeatherInfo): String = if (info.max.isNaN()) "" else "\u25B2" + Math.round(info.max) + "\u00B0"
 
-    fun low(info: WeatherInfo): String = "\u25BC" + Math.round(info.min) + "\u00B0"
+    fun low(info: WeatherInfo): String = if (info.min.isNaN()) "" else "\u25BC" + Math.round(info.min) + "\u00B0"
 
     /** 0 good, 1 moderate, 2 unhealthy for sensitive people, 3 unhealthy, 4 very unhealthy or worse. */
     fun aqiLevel(aqi: Int): Int = when {

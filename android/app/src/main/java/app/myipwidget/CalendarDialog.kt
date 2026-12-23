@@ -11,6 +11,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.util.Calendar
 
+/** Where the calendar stands (shown month + chosen day), kept by the caller so rotation and midnight do not lose it. */
+class CalendarState(var year: Int, var month: Int, var selected: Triple<Int, Int, Int>)
+
 /** The Persian (Shamsi) calendar of a month, with the holidays and occasions. */
 object CalendarDialog {
     private val HOLIDAY = 0xFFE5484D.toInt()
@@ -26,13 +29,22 @@ object CalendarDialog {
             .show()
     }
 
-    /** The calendar itself, so it can live in its own tab as well as in the pop-up. */
-    fun buildView(activity: Activity): LinearLayout {
+    fun buildView(activity: Activity): LinearLayout = buildView(activity, null)
+
+    /**
+     * The calendar itself, so it can live in its own tab as well as in the pop-up.
+     * With a [state] the shown month and chosen day are restored from it and kept
+     * up to date in it (rotation / rebuilding after midnight).
+     */
+    fun buildView(activity: Activity, state: CalendarState?): LinearLayout {
         val now = Calendar.getInstance()
         val today = PersianDate.fromGregorian(now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1, now.get(Calendar.DAY_OF_MONTH))
-        var year = today.first
-        var month = today.second
-        var selected = today
+        var year = state?.year ?: today.first
+        var month = (state?.month ?: today.second).coerceIn(1, 12)
+        var selected = (state?.selected ?: today).let { sel ->
+            val m = sel.second.coerceIn(1, 12)
+            Triple(sel.first, m, sel.third.coerceIn(1, PersianDate.daysInMonth(sel.first, m)))
+        }
 
         val body = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -92,6 +104,7 @@ object CalendarDialog {
         }
 
         fun render() {
+            state?.let { it.year = year; it.month = month; it.selected = selected }
             title.text = PersianDate.monthName(month) + " " + PersianDate.digits(year)
             val monthDays = PersianDate.daysInMonth(year, month)
             val firstDay = PersianDate.toGregorian(year, month, 1)
@@ -203,8 +216,56 @@ object CalendarDialog {
             setOnClickListener { onClick() }
         }
         buttons.addView(button(R.string.cal_prev) { go(-1) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        buttons.addView(button(R.string.cal_today) { year = today.first; month = today.second; selected = today; render() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        buttons.addView(button(R.string.cal_today) {
+            val n = Calendar.getInstance()
+            val t = PersianDate.fromGregorian(n.get(Calendar.YEAR), n.get(Calendar.MONTH) + 1, n.get(Calendar.DAY_OF_MONTH))
+            year = t.first; month = t.second; selected = t; render()
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         buttons.addView(button(R.string.cal_next) { go(1) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        // quick jump: pick a month, or a year near the shown one, without tapping
+        // through every month in between
+        val fa = Prefs.language(activity) != "en"
+        fun pickMonth() {
+            if (activity.isFinishing || activity.isDestroyed) return
+            val names = (1..12).map { PersianDate.monthName(it) }.toTypedArray()
+            AlertDialog.Builder(activity)
+                .setTitle(if (fa) "انتخاب ماه" else "Choose month")
+                .setSingleChoiceItems(names, month - 1) { dialog, which ->
+                    dialog.dismiss()
+                    month = which + 1
+                    selected = Triple(year, month, selected.third.coerceAtMost(PersianDate.daysInMonth(year, month)))
+                    render()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+        fun pickYear() {
+            if (activity.isFinishing || activity.isDestroyed) return
+            val years = (year - 10..year + 10).toList()
+            val names = years.map { PersianDate.digits(it) }.toTypedArray()
+            AlertDialog.Builder(activity)
+                .setTitle(if (fa) "انتخاب سال" else "Choose year")
+                .setSingleChoiceItems(names, years.indexOf(year).coerceAtLeast(0)) { dialog, which ->
+                    dialog.dismiss()
+                    year = years[which]
+                    selected = Triple(year, month, selected.third.coerceAtMost(PersianDate.daysInMonth(year, month)))
+                    render()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+        title.setOnClickListener { pickMonth() }
+        val jump = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        fun jumpButton(label: String, onClick: () -> Unit) = Button(activity).apply {
+            text = label
+            textSize = 13f
+            setOnClickListener { onClick() }
+        }
+        jump.addView(jumpButton(if (fa) "پرش به ماه…" else "Jump to month…") { pickMonth() },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        jump.addView(jumpButton(if (fa) "پرش به سال…" else "Jump to year…") { pickYear() },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         body.addView(title)
         body.addView(subtitle)
@@ -212,6 +273,7 @@ object CalendarDialog {
         body.addView(legend)
         body.addView(info)
         body.addView(buttons)
+        body.addView(jump)
         body.addView(list)
         render()
         return body

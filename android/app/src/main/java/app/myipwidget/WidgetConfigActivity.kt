@@ -27,6 +27,7 @@ class WidgetConfigActivity : Activity() {
     private var cityName = ""
     private var cityLat: Double? = null
     private var cityLon: Double? = null
+    private var followCity = true
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(Prefs.localized(base))
@@ -45,9 +46,19 @@ class WidgetConfigActivity : Activity() {
         }
         layout = WidgetPrefs.layout(this, widgetId)
         theme = WidgetPrefs.theme(this, widgetId)
-        cityName = WidgetPrefs.cityName(this, widgetId)
-        cityLat = WidgetPrefs.cityLat(this, widgetId)
-        cityLon = WidgetPrefs.cityLon(this, widgetId)
+        followCity = WidgetPrefs.followsCity(this, widgetId)
+        cityName = if (followCity) "" else WidgetPrefs.cityName(this, widgetId)
+        cityLat = if (followCity) null else WidgetPrefs.cityLat(this, widgetId)
+        cityLon = if (followCity) null else WidgetPrefs.cityLon(this, widgetId)
+        // rotation: the choices already made on this screen come back
+        if (savedInstanceState != null) {
+            layout = savedInstanceState.getInt("cfg_layout", layout).coerceIn(0, 4)
+            theme = savedInstanceState.getInt("cfg_theme", theme).coerceIn(0, 5)
+            followCity = savedInstanceState.getBoolean("cfg_follow", followCity)
+            cityName = savedInstanceState.getString("cfg_city_name", cityName) ?: cityName
+            cityLat = if (savedInstanceState.containsKey("cfg_city_lat")) savedInstanceState.getDouble("cfg_city_lat") else cityLat
+            cityLon = if (savedInstanceState.containsKey("cfg_city_lon")) savedInstanceState.getDouble("cfg_city_lon") else cityLon
+        }
 
         fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
         val column = LinearLayout(this).apply {
@@ -100,10 +111,13 @@ class WidgetConfigActivity : Activity() {
 
         val cityButton = Button(this)
         fun paintCity() {
-            cityButton.text = getString(
-                R.string.widget_config_city,
-                cityName.ifEmpty { getString(R.string.widget_config_city_app) },
-            )
+            val shown = if (followCity) {
+                val app = Prefs.cityName(this)
+                getString(R.string.widget_config_city_app) + (if (app.isEmpty()) "" else " - $app")
+            } else {
+                cityName.ifEmpty { getString(R.string.widget_config_city_app) }
+            }
+            cityButton.text = getString(R.string.widget_config_city, shown)
         }
         paintCity()
         cityButton.setOnClickListener { askCity { paintCity() } }
@@ -124,12 +138,31 @@ class WidgetConfigActivity : Activity() {
         applyInsets()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("cfg_layout", layout)
+        outState.putInt("cfg_theme", theme)
+        outState.putBoolean("cfg_follow", followCity)
+        outState.putString("cfg_city_name", cityName)
+        cityLat?.let { outState.putDouble("cfg_city_lat", it) }
+        cityLon?.let { outState.putDouble("cfg_city_lon", it) }
+    }
+
     /** Android 15 draws edge to edge: keep the content clear of the system bars. */
     private fun applyInsets() {
         val root = findViewById<View>(android.R.id.content)
         root.setOnApplyWindowInsetsListener { view, insets ->
-            val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            } else {
+                // WindowInsets.Type does not exist before Android 11 (API 30)
+                @Suppress("DEPRECATION")
+                view.setPadding(
+                    insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom,
+                )
+            }
             insets
         }
     }
@@ -144,9 +177,12 @@ class WidgetConfigActivity : Activity() {
             .setView(input)
             .setPositiveButton(R.string.search) { _, _ -> searchCity(input.text.toString(), done) }
             .setNeutralButton(R.string.widget_config_city_app) { _, _ ->
-                cityName = Prefs.cityName(this)
-                cityLat = Prefs.cityLat(this)
-                cityLon = Prefs.cityLon(this)
+                // a real follow mode: no copied coordinates, so a later app-city
+                // change reaches this widget too
+                followCity = true
+                cityName = ""
+                cityLat = null
+                cityLon = null
                 done()
             }
             .show()
@@ -157,7 +193,7 @@ class WidgetConfigActivity : Activity() {
         Thread {
             val results = Weather.search(query)
             runOnUiThread {
-                if (isFinishing) return@runOnUiThread
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 when {
                     results == null -> Toast.makeText(this, R.string.search_failed, Toast.LENGTH_LONG).show()
                     results.isEmpty() -> Toast.makeText(this, R.string.no_city_found, Toast.LENGTH_LONG).show()
@@ -169,6 +205,7 @@ class WidgetConfigActivity : Activity() {
                             .setTitle(R.string.pick_city)
                             .setItems(labels) { _, index ->
                                 val city = results[index]
+                                followCity = false
                                 cityName = city.name
                                 cityLat = city.lat
                                 cityLon = city.lon
@@ -183,7 +220,7 @@ class WidgetConfigActivity : Activity() {
     }
 
     private fun save() {
-        WidgetPrefs.save(this, widgetId, layout, theme, cityName, cityLat, cityLon)
+        WidgetPrefs.save(this, widgetId, layout, theme, cityName, cityLat, cityLon, followCity)
         // with a configure screen the system does not call onUpdate for the new widget:
         // draw it here, then report success with its id
         val app = applicationContext

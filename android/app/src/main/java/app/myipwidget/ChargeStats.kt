@@ -38,6 +38,7 @@ object ChargeStats {
     }
 
     fun median(values: List<Int>): Int {
+        if (values.isEmpty()) return 0
         val sorted = values.sorted()
         return if (sorted.size % 2 == 1) sorted[sorted.size / 2] else (sorted[sorted.size / 2 - 1] + sorted[sorted.size / 2]) / 2
     }
@@ -63,7 +64,7 @@ object BatteryHealth {
         val manager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
         val state = intent.getIntExtra(BatteryManager.EXTRA_HEALTH, 0)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100 / scale
+        val level = (intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100 / scale).coerceIn(0, 100)
         // Android 14 and up: the "state of health" (percent) and the number of charge cycles, where the maker provides them
         val soh = if (android.os.Build.VERSION.SDK_INT >= 34) {
             try { manager?.getIntProperty(10) } catch (e: Exception) { null }?.takeIf { it in 1..100 }

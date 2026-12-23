@@ -1,6 +1,11 @@
 package app.myipwidget
 
-/** Offline: the closest known Iranian city to a position (used when no map service names the place). */
+/**
+ * Offline: the closest known Iranian city to a position. This should be tried
+ * BEFORE any online reverse-geocode service: it needs no network and sends the
+ * phone's exact coordinates nowhere. Only when it finds nothing within range
+ * is an online lookup worth the privacy cost.
+ */
 object NearCity {
     private val CITIES = listOf(
         Triple("تهران", 35.6892, 51.3890), Triple("کرج", 35.8327, 50.9916), Triple("مشهد", 36.2605, 59.6168),
@@ -51,6 +56,10 @@ object NearCity {
         }
         return if (bestKm <= maxKm) best else ""
     }
+
+    /** The closest known city within [maxKm] (default: close enough to name the place), or null. Offline. */
+    fun nearest(lat: Double, lon: Double, maxKm: Double = 20.0): String? =
+        name(lat, lon, maxKm).ifEmpty { null }
 
     private val PROVINCE = mapOf(
         "تهران" to "تهران",
