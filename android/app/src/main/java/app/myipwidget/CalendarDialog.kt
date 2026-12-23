@@ -138,9 +138,24 @@ object CalendarDialog {
         val info = TextView(activity).apply {
             textSize = if (compact) 14f else 15.5f
             includeFontPadding = false
-            setPadding(0, dp(activity, 6), 0, dp(activity, 4))
         }
         val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        // selected-day info + month occasions live in their own rounded card,
+        // apart from the grid above and the pill buttons below (design 1)
+        val infoCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.cal_info_card)
+            elevation = dp(activity, 2).toFloat()
+            setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10))
+            addView(info)
+            addView(View(activity).apply {
+                setBackgroundResource(R.drawable.line_soft)
+                alpha = 0.7f
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 1)).apply {
+                setMargins(0, dp(activity, 8), 0, dp(activity, 2))
+            })
+            addView(list)
+        }
         val buttons = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
 
         var cellDp = 48
@@ -213,11 +228,13 @@ object CalendarDialog {
                     ?.takeIf { it.text != "جمعه" }?.let { d to it }
             }
             val occasionRows = (monthOccasions.size + 1) / 2
-            val fixedDp = 16 + 30 + 18 + 24 + 44 + 46 +
+            // +26dp for the info card's padding, divider and margins
+            val fixedDp = 16 + 30 + 18 + 24 + 44 + 46 + 26 +
                 (if (monthOccasions.isEmpty()) 22 else 24 + occasionRows * 22)
             val firstOffset = PersianDate.toGregorian(year, month, 1).get(Calendar.DAY_OF_WEEK) % 7
             val weeks = ((firstOffset + monthDays + 6) / 7).coerceIn(4, 6)
-            cellDp = ((budgetDp - fixedDp) / weeks - 2).coerceIn(38, 64)
+            // -4dp for the 2dp gaps around each day box
+            cellDp = ((budgetDp - fixedDp) / weeks - 4).coerceIn(38, 64)
             grid.removeAllViews()
             val head = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
             for (name in listOf("ش", "ی", "د", "س", "چ", "پ", "ج")) {
@@ -233,7 +250,7 @@ object CalendarDialog {
                 val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
                 for (column in 0..6) {
                     if ((week == 0 && column < offset) || day > days) {
-                        row.addView(View(activity), LinearLayout.LayoutParams(0, dp(activity, cellDp), 1f))
+                        row.addView(View(activity), LinearLayout.LayoutParams(0, dp(activity, cellDp), 1f).apply { setMargins(dp(activity, 2), dp(activity, 2), dp(activity, 2), dp(activity, 2)) })
                         continue
                     }
                     val d = day++
@@ -248,14 +265,18 @@ object CalendarDialog {
                     }
                     row.addView(
                         dayCell(d, dayCal, color, isToday || isSelected).apply {
-                            if (isSelected) setBackgroundResource(R.drawable.cal_selected)
-                            else if (isToday) setBackgroundResource(R.drawable.cal_today)
+                            // every day has its own thin rounded box (model A)
+                            when {
+                                isSelected -> setBackgroundResource(R.drawable.cal_selected)
+                                isToday -> setBackgroundResource(R.drawable.cal_today)
+                                else -> setBackgroundResource(R.drawable.cal_day)
+                            }
                             setOnClickListener {
                                 selected = Triple(year, month, d)
                                 render()
                             }
                         },
-                        LinearLayout.LayoutParams(0, dp(activity, cellDp), 1f).apply { setMargins(dp(activity, 1), dp(activity, 1), dp(activity, 1), dp(activity, 1)) },
+                        LinearLayout.LayoutParams(0, dp(activity, cellDp), 1f).apply { setMargins(dp(activity, 2), dp(activity, 2), dp(activity, 2), dp(activity, 2)) },
                     )
                 }
                 grid.addView(row)
@@ -335,8 +356,9 @@ object CalendarDialog {
         body.addView(titleRow)
         body.addView(subtitle)
         body.addView(grid)
-        body.addView(info)
-        body.addView(list)
+        body.addView(infoCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(activity, 2), dp(activity, 8), dp(activity, 2), dp(activity, 6))
+        })
         body.addView(buttons)
         // swipe right = next month, swipe left = previous month
         body.onSwipe = { step -> go(step) }

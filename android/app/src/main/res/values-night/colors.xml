@@ -6,6 +6,9 @@
     <color name="widget_btn">#33FFFFFF</color>
     <color name="card_bg">#20252F</color>
     <color name="card_border">#4A5568</color>
+    <color name="cal_day_bg">#262D3A</color>
+    <color name="cal_info_bg">#1E2A44</color>
+    <color name="cal_info_border">#4A6FA5</color>
     <color name="page_bg">#101318</color>
     <color name="divider">#39414F</color>
     <color name="widget_up">#FF8A65</color>
