@@ -1306,6 +1306,7 @@ class MainActivity : Activity() {
             val t = PersianDate.fromGregorian(n.get(java.util.Calendar.YEAR), n.get(java.util.Calendar.MONTH) + 1, n.get(java.util.Calendar.DAY_OF_MONTH))
             calendarState = CalendarState(t.first, t.second, t)
         }
+        calendarCol.setPadding(dp(10), dp(8), dp(10), dp(8))
         calendarCol.addView(CalendarDialog.buildView(this, calendarState))
         val (weatherPage, weatherCol) = tabPage()
         weatherColumn = weatherCol
