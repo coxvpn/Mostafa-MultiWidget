@@ -4,7 +4,9 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Typeface
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -13,6 +15,47 @@ import java.util.Calendar
 
 /** Where the calendar stands (shown month + chosen day), kept by the caller so rotation and midnight do not lose it. */
 class CalendarState(var year: Int, var month: Int, var selected: Triple<Int, Int, Int>)
+
+/**
+ * A column that notices a clear horizontal swipe anywhere on it (even over
+ * day cells and buttons) without stealing taps: it only intercepts once the
+ * finger has clearly moved sideways, so day taps still select the day.
+ * Swipe right reports +1, swipe left reports -1.
+ */
+class SwipeColumn(activity: Activity) : LinearLayout(activity) {
+    var onSwipe: ((Int) -> Unit)? = null
+    private var downX = 0f
+    private var downY = 0f
+    private var swiping = false
+
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        val slop = ViewConfiguration.get(context).scaledTouchSlop
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; swiping = false }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.x - downX
+                val dy = event.y - downY
+                if (kotlin.math.abs(dx) > slop * 2 && kotlin.math.abs(dx) > 1.6f * kotlin.math.abs(dy)) {
+                    swiping = true
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_UP && swiping) {
+            val dx = event.x - downX
+            val threshold = 56 * resources.displayMetrics.density
+            if (kotlin.math.abs(dx) > threshold) onSwipe?.invoke(if (dx > 0) 1 else -1)
+            swiping = false
+            return true
+        }
+        if (event.actionMasked == MotionEvent.ACTION_CANCEL) swiping = false
+        return swiping || super.onTouchEvent(event)
+    }
+}
 
 /** The Persian (Shamsi) calendar of a month, with the holidays and occasions. */
 object CalendarDialog {
@@ -53,31 +96,47 @@ object CalendarDialog {
             activity.resources.displayMetrics.density
         val budgetDp = (screenDp - 150).toInt().coerceAtLeast(420)
         val compact = budgetDp < 560
-        val body = LinearLayout(activity).apply {
+        val body = SwipeColumn(activity).apply {
             orientation = LinearLayout.VERTICAL
             // the whole month sits in one bordered card, apart from the page in both themes
             setBackgroundResource(R.drawable.card_bg)
             elevation = dp(activity, 3).toFloat()
             setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8))
         }
-        val title = TextView(activity).apply { textSize = if (compact) 16f else 18f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; includeFontPadding = false }
+        val title = TextView(activity).apply { textSize = if (compact) 19f else 22f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; includeFontPadding = false }
+        // the guide lives behind a tiny info icon, so it takes no page space
+        val guide = TextView(activity).apply {
+            text = "\u24D8"
+            textSize = 17f
+            alpha = 0.8f
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            contentDescription = activity.getString(R.string.cal_legend)
+            setOnClickListener {
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    AlertDialog.Builder(activity)
+                        .setMessage(activity.getString(R.string.cal_legend))
+                        .setPositiveButton(R.string.detail_close, null)
+                        .show()
+                }
+            }
+        }
+        val titleRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(guide, LinearLayout.LayoutParams(dp(activity, 34), dp(activity, 34)))
+            addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(View(activity), LinearLayout.LayoutParams(dp(activity, 34), 1))
+        }
         val subtitle = TextView(activity).apply {
             textSize = 11f; alpha = 0.9f; gravity = Gravity.CENTER; includeFontPadding = false
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(0, dp(activity, 2), 0, dp(activity, 4))
         }
-        val legend = TextView(activity).apply {
-            text = activity.getString(R.string.cal_legend)
-            textSize = 10f
-            alpha = 0.85f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            includeFontPadding = false
-            setPadding(0, dp(activity, 3), 0, 0)
-        }
         val grid = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         val info = TextView(activity).apply {
-            textSize = if (compact) 12.5f else 13.5f
+            textSize = if (compact) 14f else 15.5f
             includeFontPadding = false
             setPadding(0, dp(activity, 6), 0, dp(activity, 4))
         }
@@ -89,7 +148,7 @@ object CalendarDialog {
             this.text = text
             gravity = Gravity.CENTER
             includeFontPadding = false
-            textSize = if (cellDp < 42) 13f else 15f
+            textSize = if (cellDp < 42) 16f else 19f
             if (bold) typeface = Typeface.DEFAULT_BOLD
         }
 
@@ -104,7 +163,7 @@ object CalendarDialog {
             }
             fun tiny(text: String, gravity: Int) = TextView(activity).apply {
                 this.text = text
-                textSize = if (cellDp < 42) 9f else 10f
+                textSize = if (cellDp < 42) 10.5f else 12f
                 includeFontPadding = false
                 alpha = 0.85f
                 this.gravity = gravity
@@ -154,11 +213,11 @@ object CalendarDialog {
                     ?.takeIf { it.text != "جمعه" }?.let { d to it }
             }
             val occasionRows = (monthOccasions.size + 1) / 2
-            val fixedDp = 16 + 24 + 18 + 24 + 15 + 38 + 80 +
-                (if (monthOccasions.isEmpty()) 20 else 20 + occasionRows * 19)
+            val fixedDp = 16 + 30 + 18 + 24 + 44 + 46 +
+                (if (monthOccasions.isEmpty()) 22 else 24 + occasionRows * 22)
             val firstOffset = PersianDate.toGregorian(year, month, 1).get(Calendar.DAY_OF_WEEK) % 7
             val weeks = ((firstOffset + monthDays + 6) / 7).coerceIn(4, 6)
-            cellDp = ((budgetDp - fixedDp) / weeks - 2).coerceIn(34, 54)
+            cellDp = ((budgetDp - fixedDp) / weeks - 2).coerceIn(38, 64)
             grid.removeAllViews()
             val head = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
             for (name in listOf("ش", "ی", "د", "س", "چ", "پ", "ج")) {
@@ -208,7 +267,7 @@ object CalendarDialog {
             if (monthOccasions.isEmpty()) {
                 list.addView(TextView(activity).apply {
                     text = activity.getString(R.string.cal_none)
-                    textSize = 12f
+                    textSize = 13.5f
                     alpha = 0.85f
                     includeFontPadding = false
                     setPadding(0, dp(activity, 6), 0, 0)
@@ -216,7 +275,7 @@ object CalendarDialog {
             } else {
                 list.addView(TextView(activity).apply {
                     text = activity.getString(R.string.cal_month_occasions)
-                    textSize = 13f
+                    textSize = 14.5f
                     typeface = Typeface.DEFAULT_BOLD
                     includeFontPadding = false
                     setPadding(0, dp(activity, 6), 0, dp(activity, 2))
@@ -231,7 +290,7 @@ object CalendarDialog {
                     for ((d, occasion) in pair) {
                         row.addView(TextView(activity).apply {
                             text = PersianDate.digits(d) + " " + PersianDate.monthName(month) + ": " + Occasions.label(occasion)
-                            textSize = 12f
+                            textSize = 13.5f
                             includeFontPadding = false
                             maxLines = 1
                             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -251,77 +310,36 @@ object CalendarDialog {
             if (month > 12) { month = 1; year++ }
             render()
         }
-        fun button(textRes: Int, onClick: () -> Unit) = Button(activity).apply {
+        fun button(textRes: Int, todayBtn: Boolean = false, onClick: () -> Unit) = Button(activity).apply {
             setText(textRes)
-            textSize = 13f
+            textSize = 14.5f
+            if (todayBtn) typeface = Typeface.DEFAULT_BOLD
             minHeight = 0
             minimumHeight = 0
+            stateListAnimator = null
+            setBackgroundResource(if (todayBtn) R.drawable.cal_pill_today else R.drawable.cal_pill)
             setPadding(dp(activity, 4), 0, dp(activity, 4), 0)
             setOnClickListener { onClick() }
         }
-        buttons.addView(button(R.string.cal_prev) { go(-1) }, LinearLayout.LayoutParams(0, dp(activity, 38), 1f))
-        buttons.addView(button(R.string.cal_today) {
+        fun pillParams() = LinearLayout.LayoutParams(0, dp(activity, 44), 1f).apply {
+            setMargins(dp(activity, 4), dp(activity, 2), dp(activity, 4), dp(activity, 2))
+        }
+        buttons.addView(button(R.string.cal_prev) { go(-1) }, pillParams())
+        buttons.addView(button(R.string.cal_today, todayBtn = true) {
             val n = Calendar.getInstance()
             val t = PersianDate.fromGregorian(n.get(Calendar.YEAR), n.get(Calendar.MONTH) + 1, n.get(Calendar.DAY_OF_MONTH))
             year = t.first; month = t.second; selected = t; render()
-        }, LinearLayout.LayoutParams(0, dp(activity, 38), 1f))
-        buttons.addView(button(R.string.cal_next) { go(1) }, LinearLayout.LayoutParams(0, dp(activity, 38), 1f))
+        }, pillParams())
+        buttons.addView(button(R.string.cal_next) { go(1) }, pillParams())
 
-        // quick jump: pick a month, or a year near the shown one, without tapping
-        // through every month in between
-        val fa = Prefs.language(activity) != "en"
-        fun pickMonth() {
-            if (activity.isFinishing || activity.isDestroyed) return
-            val names = (1..12).map { PersianDate.monthName(it) }.toTypedArray()
-            AlertDialog.Builder(activity)
-                .setTitle(if (fa) "انتخاب ماه" else "Choose month")
-                .setSingleChoiceItems(names, month - 1) { dialog, which ->
-                    dialog.dismiss()
-                    month = which + 1
-                    selected = Triple(year, month, selected.third.coerceAtMost(PersianDate.daysInMonth(year, month)))
-                    render()
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
-        }
-        fun pickYear() {
-            if (activity.isFinishing || activity.isDestroyed) return
-            val years = (year - 10..year + 10).toList()
-            val names = years.map { PersianDate.digits(it) }.toTypedArray()
-            AlertDialog.Builder(activity)
-                .setTitle(if (fa) "انتخاب سال" else "Choose year")
-                .setSingleChoiceItems(names, years.indexOf(year).coerceAtLeast(0)) { dialog, which ->
-                    dialog.dismiss()
-                    year = years[which]
-                    selected = Triple(year, month, selected.third.coerceAtMost(PersianDate.daysInMonth(year, month)))
-                    render()
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
-        }
-        title.setOnClickListener { pickMonth() }
-        val jump = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        fun jumpButton(label: String, onClick: () -> Unit) = Button(activity).apply {
-            text = label
-            textSize = 13f
-            minHeight = 0
-            minimumHeight = 0
-            setPadding(dp(activity, 4), 0, dp(activity, 4), 0)
-            setOnClickListener { onClick() }
-        }
-        jump.addView(jumpButton(if (fa) "پرش به ماه…" else "Jump to month…") { pickMonth() },
-            LinearLayout.LayoutParams(0, dp(activity, 38), 1f))
-        jump.addView(jumpButton(if (fa) "پرش به سال…" else "Jump to year…") { pickYear() },
-            LinearLayout.LayoutParams(0, dp(activity, 38), 1f))
-
-        body.addView(title)
+        body.addView(titleRow)
         body.addView(subtitle)
         body.addView(grid)
-        body.addView(legend)
         body.addView(info)
-        body.addView(buttons)
-        body.addView(jump)
         body.addView(list)
+        body.addView(buttons)
+        // swipe right = next month, swipe left = previous month
+        body.onSwipe = { step -> go(step) }
         render()
         return body
     }
