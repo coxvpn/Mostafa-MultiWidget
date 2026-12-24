@@ -598,11 +598,13 @@ class IpWidget : AppWidgetProvider() {
                 else -> 0   // the first and second layouts keep their own dollar tile
             }
             if (cellBackground != 0) views.setInt(R.id.cell_rate, "setBackgroundResource", cellBackground)
-            if (layout == 0 && trend != 0) {
-                // the pale cell needs dark text of its own colour (the plain layout also sits on light backgrounds)
-                val ink = if (trend == 1) 0xFFB3261E.toInt() else 0xFF1B7A43.toInt()
+            if (layout == 0) {
+                // dark trend chips with bright ink: readable on light and dark
+                // home screens alike (dark red/green text on the teal chip was not)
+                val ink = when (trend) { 1 -> 0xFFFFC9C2.toInt(); -1 -> 0xFFB9F6CF.toInt(); else -> 0xFFFFFFFF.toInt() }
+                val labelInk = when (trend) { 1 -> 0xFFFFE3DE.toInt(); -1 -> 0xFFDFFCE9.toInt(); else -> 0xFFD7FFF6.toInt() }
                 views.setTextColor(R.id.rate, ink)
-                views.setTextColor(R.id.lbl_rate, ink)
+                views.setTextColor(R.id.lbl_rate, labelInk)
             }
             views.setTextViewText(R.id.wifi, "Wi-Fi: " + Usage.wifiValue(context, today))
             views.setTextViewText(R.id.sim, "SIM: " + Usage.simValue(context, today))
@@ -618,10 +620,11 @@ class IpWidget : AppWidgetProvider() {
                 R.id.cell_gold, "setBackgroundResource",
                 when (goldTrend) { 1 -> R.drawable.rate_bg_red; -1 -> R.drawable.rate_bg_green; else -> R.drawable.rate_bg },
             )
-            if (goldTrend != 0) {
-                val ink = if (goldTrend == 1) 0xFFB3261E.toInt() else 0xFF1B7A43.toInt()
+            if (layout == 0) {
+                val ink = when (goldTrend) { 1 -> 0xFFFFC9C2.toInt(); -1 -> 0xFFB9F6CF.toInt(); else -> 0xFFFFFFFF.toInt() }
+                val labelInk = when (goldTrend) { 1 -> 0xFFFFE3DE.toInt(); -1 -> 0xFFDFFCE9.toInt(); else -> 0xFFD7FFF6.toInt() }
                 views.setTextColor(R.id.gold, ink)
-                views.setTextColor(R.id.lbl_gold, ink)
+                views.setTextColor(R.id.lbl_gold, labelInk)
             }
             views.setViewVisibility(R.id.cell_gold, if (showGold) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.usage_box, if (showUsage) View.VISIBLE else View.GONE)
