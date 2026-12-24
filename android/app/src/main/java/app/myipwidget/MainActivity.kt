@@ -307,19 +307,18 @@ class MainActivity : Activity() {
         choices.buildBeepSlots()
         setupAlertsAndTools()
         colorizeCards()
-        // the flag and IP, or the clock, in the widget and on the first page: exactly one is ticked
-        val tickIp = findViewById<CheckBox>(R.id.check_show_ip)
+        // two independent ticks for the widget: the clock and the flag/country
+        val tickFlag = findViewById<CheckBox>(R.id.check_show_ip)
         val tickClock = findViewById<CheckBox>(R.id.check_show_clock)
-        fun chooseClock(clock: Boolean) {
-            Prefs.setShowClock(this, clock)
-            tickIp.setOnCheckedChangeListener(null); tickClock.setOnCheckedChangeListener(null)
-            tickIp.isChecked = !clock; tickClock.isChecked = clock
-            tickIp.setOnCheckedChangeListener { _, _ -> chooseClock(false) }
-            tickClock.setOnCheckedChangeListener { _, _ -> chooseClock(true) }
-            showClockMode()
-            IpWidget.redrawFromCache(applicationContext)
+        tickFlag.isChecked = Prefs.showFlag(this)
+        tickClock.isChecked = Prefs.showClock(this)
+        tickFlag.setOnCheckedChangeListener { _, checked ->
+            Prefs.setShowFlag(this, checked); showClockMode(); IpWidget.redrawFromCache(applicationContext)
         }
-        chooseClock(Prefs.showClock(this))
+        tickClock.setOnCheckedChangeListener { _, checked ->
+            Prefs.setShowClock(this, checked); showClockMode(); IpWidget.redrawFromCache(applicationContext)
+        }
+        showClockMode()
         val beepTimes = findViewById<View>(R.id.beep_container)
         val beepToggle = findViewById<TextView>(R.id.beep_times_toggle)
         beepToggle.text = getString(R.string.beep_times_closed)
@@ -1500,11 +1499,12 @@ class MainActivity : Activity() {
         }
     }
 
-    /** The first page shows the clock instead of the flag and IP when the clock is chosen. */
+    /** First page follows the two ticks: flag/IP card, or the small flag tile beside the clock. */
     private fun showClockMode() {
         val clock = Prefs.showClock(this)
-        findViewById<View>(R.id.ip_card).visibility = if (clock) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.tile_home_flag).visibility = if (clock) View.VISIBLE else View.GONE
+        val flag = Prefs.showFlag(this)
+        findViewById<View>(R.id.ip_card).visibility = if (flag && !clock) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.tile_home_flag).visibility = if (flag && clock) View.VISIBLE else View.GONE
         findViewById<View>(R.id.clock_main).visibility = View.VISIBLE
     }
 

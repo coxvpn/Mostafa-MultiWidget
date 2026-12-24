@@ -219,11 +219,18 @@ object Prefs {
         prefs(context).edit().putBoolean("first_run_done", true).apply()
     }
 
-    /** The line with the IP address can show the clock instead. */
+    /** Independent widget ticks: the clock and the flag/country, each shown only when ticked. */
     fun showClock(context: Context) = prefs(context).getBoolean("show_clock", false)
 
     fun setShowClock(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean("show_clock", value).apply()
+    }
+
+    /** Migrates the old either/or choice: clock chosen meant no flag, and vice versa. */
+    fun showFlag(context: Context) = prefs(context).getBoolean("show_flag", !showClock(context))
+
+    fun setShowFlag(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean("show_flag", value).apply()
     }
 
     fun setTheme(context: Context, value: Int) {
@@ -328,7 +335,7 @@ object Prefs {
     // the dead notice-order key) is never exported.
     private val BACKUP_BOOLEANS = setOf(
         "show_weather", "show_usage", "show_rate", "show_gold", "show_date",
-        "show_speed_notice", "show_flag_notice", "show_clock", "show_aqi", "show_prayer",
+        "show_speed_notice", "show_flag_notice", "show_clock", "show_flag", "show_aqi", "show_prayer",
         "notice_temp", "notice_date", "notice_rate", "notice_usage", "notice_prayer",
         "notice_enabled", "beep_enabled", "charge_alert", "rain_alert",
         "widget_row_dismissed", "layout_main_plain",

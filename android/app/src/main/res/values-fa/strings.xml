@@ -184,8 +184,8 @@
     <string name="charge_cable">شارژر</string>
     <string name="charge_usb">USB</string>
     <string name="charge_wireless">بی‌سیم</string>
-    <string name="clock_opt_ip">نمایش پرچم و آی‌پی</string>
-    <string name="clock_opt_clock">نمایش ساعت به‌جای آی‌پی</string>
+    <string name="clock_opt_ip">پرچم و کشور</string>
+    <string name="clock_opt_clock">ساعت</string>
     <string name="update_changes">تغییرات این نسخه:</string>
     <string name="update_install">دانلود و نصب</string>
     <string name="update_downloading">در حال دانلود… %1$d%%</string>

@@ -186,8 +186,8 @@
     <string name="charge_cable">charger</string>
     <string name="charge_usb">USB</string>
     <string name="charge_wireless">wireless</string>
-    <string name="clock_opt_ip">Show the flag and IP address</string>
-    <string name="clock_opt_clock">Show the clock instead</string>
+    <string name="clock_opt_ip">Flag and country</string>
+    <string name="clock_opt_clock">Clock</string>
     <string name="update_changes">What\'s new:</string>
     <string name="update_install">Download and install</string>
     <string name="update_downloading">Downloading… %1$d%%</string>
