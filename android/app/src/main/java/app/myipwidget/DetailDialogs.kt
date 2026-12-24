@@ -350,14 +350,52 @@ object DetailDialogs {
                 column.addView(text(activity, hour.temp.toString() + "\u00B0", 14f, true).apply { gravity = Gravity.CENTER })
                 strip.addView(column, LinearLayout.LayoutParams(dp(activity, 54), LinearLayout.LayoutParams.WRAP_CONTENT))
             }
-            hourlyCard.addView(HorizontalScrollView(activity).apply {
+            val scroller = HorizontalScrollView(activity).apply {
                 isHorizontalScrollBarEnabled = false
+                isHorizontalFadingEdgeEnabled = true
+                setFadingEdgeLength(dp(activity, 36))
                 // the app is RTL, which would start this strip scrolled to its right end
                 // (the latest hour); force LTR so "now" is visible first at the left
                 layoutDirection = View.LAYOUT_DIRECTION_LTR
                 addView(strip)
                 post { scrollTo(0, 0) }
-            })
+            }
+            // swipe hint: future hours sit to the right, so a fading edge and a
+            // pulsing «بکش ››» pill say "drag sideways"; gone after the first swipe
+            val hintPrefs = activity.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
+            val hint = text(activity, activity.getString(R.string.weather_swipe_hint), 12f, true).apply {
+                setTextColor(0xFFFFFFFF.toInt())
+                setPadding(dp(activity, 10), dp(activity, 4), dp(activity, 10), dp(activity, 4))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = dp(activity, 14).toFloat()
+                    setColor(0xCC3D6FE0.toInt())
+                }
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            val frame = android.widget.FrameLayout(activity)
+            frame.addView(scroller)
+            if (!hintPrefs.getBoolean("hourly_hint_seen", false)) {
+                frame.addView(hint, android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.END or Gravity.CENTER_VERTICAL,
+                ).apply { marginEnd = dp(activity, 2) })
+                val pulse = android.animation.ObjectAnimator.ofFloat(hint, "alpha", 1f, 0.45f).apply {
+                    duration = 700
+                    repeatMode = android.animation.ValueAnimator.REVERSE
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    start()
+                }
+                scroller.setOnScrollChangeListener { _, scrollX, _, _, _ ->
+                    if (scrollX > dp(activity, 8)) {
+                        pulse.cancel()
+                        hint.visibility = View.GONE
+                        hintPrefs.edit().putBoolean("hourly_hint_seen", true).apply()
+                    }
+                }
+            }
+            hourlyCard.addView(frame)
             body.addView(hourlyCard)
         }
         if (forecast.days.isNotEmpty()) {
@@ -558,6 +596,148 @@ object DetailDialogs {
         return card
     }
 
+
+    private fun bar(activity: Activity, fraction: Float, color: Int): LinearLayout {
+        val f = fraction.coerceIn(0f, 1f)
+        return LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(activity, 3).toFloat()
+                setColor(0x33888888)
+            }
+            addView(View(activity).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = dp(activity, 3).toFloat()
+                    setColor(color)
+                }
+            }, LinearLayout.LayoutParams(0, dp(activity, 5), f))
+            addView(View(activity), LinearLayout.LayoutParams(0, dp(activity, 5), 1f - f))
+        }
+    }
+
+    private fun detailRow(
+        activity: Activity, icon: String, labelRes: Int, value: String,
+        fraction: Float? = null, barColor: Int = 0xFF3D6FE0.toInt(),
+    ): LinearLayout {
+        val column = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(activity, 5), 0, dp(activity, 5))
+        }
+        val row = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        row.addView(text(activity, icon, 15f).apply {
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0x223D6FE0)
+            }
+            setPadding(dp(activity, 5), dp(activity, 5), dp(activity, 5), dp(activity, 5))
+        }, LinearLayout.LayoutParams(dp(activity, 34), dp(activity, 34)))
+        row.addView(
+            text(activity, activity.getString(labelRes), 14f).apply { setPadding(dp(activity, 8), 0, dp(activity, 4), 0) },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        row.addView(text(activity, value, 14f, true).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR })
+        column.addView(row)
+        if (fraction != null) {
+            column.addView(bar(activity, fraction, barColor), LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 5),
+            ).apply { topMargin = dp(activity, 5); marginStart = dp(activity, 42) })
+        }
+        return column
+    }
+
+    private fun minutesOf(hhmm: String?): Int? {
+        if (hhmm == null || hhmm.length < 5) return null
+        val h = hhmm.substring(0, 2).toIntOrNull() ?: return null
+        val m = hhmm.substring(3, 5).toIntOrNull() ?: return null
+        return h * 60 + m
+    }
+
+    /** Details card (design 2): icon rows with bars on one side, sunrise-sunset arc on the other. */
+    private fun weatherDetailsCard(activity: Activity, forecast: Forecast): LinearLayout? {
+        val rows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        var any = false
+        fun add(row: LinearLayout) {
+            if (any) rows.addView(divider(activity))
+            rows.addView(row)
+            any = true
+        }
+        forecast.feels?.let { add(detailRow(activity, "\uD83C\uDF21\uFE0F", R.string.weather_feels_label, "$it\u00B0")) }
+        forecast.humidity?.let {
+            add(detailRow(activity, "\uD83D\uDCA7", R.string.weather_humidity_label, "$it%", it / 100f, 0xFF2E9BE6.toInt()))
+        }
+        forecast.windKmh?.let {
+            add(detailRow(activity, "\uD83C\uDF2C\uFE0F", R.string.weather_wind_label, "$it km/h", it / 60f, 0xFF1FB6A6.toInt()))
+        }
+        forecast.uvMax?.let { uv ->
+            val word = activity.getString(when {
+                uv < 3 -> R.string.weather_uv_low
+                uv < 6 -> R.string.weather_uv_moderate
+                uv < 8 -> R.string.weather_uv_high
+                else -> R.string.weather_uv_very_high
+            })
+            val shown = if (uv == Math.round(uv).toDouble()) Math.round(uv).toString()
+                else String.format(Locale.US, "%.1f", uv)
+            add(detailRow(activity, "\u2600\uFE0F", R.string.weather_uv_label, "$shown $word", (uv / 11.0).toFloat(), 0xFFF2A93B.toInt()))
+        }
+        forecast.sunrise?.let { add(detailRow(activity, "\uD83C\uDF05", R.string.weather_sunrise_label, it)) }
+        forecast.sunset?.let { add(detailRow(activity, "\uD83C\uDF07", R.string.weather_sunset_label, it)) }
+        if (!any) return null
+        val card = card(activity)
+        val rise = minutesOf(forecast.sunrise)
+        val set = minutesOf(forecast.sunset)
+        if (rise == null || set == null || set <= rise) {
+            card.addView(rows)
+            return card
+        }
+        val split = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        split.addView(rows, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f))
+        val arcColumn = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(activity, 10), 0, 0, 0)
+        }
+        val nowCal = java.util.Calendar.getInstance()
+        val nowMin = nowCal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowCal.get(java.util.Calendar.MINUTE)
+        val dayFraction = ((nowMin - rise).toFloat() / (set - rise)).coerceIn(0f, 1f)
+        arcColumn.addView(SunArcView(activity, dayFraction), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 110),
+        ))
+        val times = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        times.addView(
+            text(activity, forecast.sunrise + "\n" + activity.getString(R.string.weather_sunrise_label), 11f, alpha = 0.9f)
+                .apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        times.addView(
+            text(activity, forecast.sunset + "\n" + activity.getString(R.string.weather_sunset_label), 11f, alpha = 0.9f)
+                .apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        arcColumn.addView(times)
+        val dayLen = set - rise
+        arcColumn.addView(text(
+            activity,
+            activity.getString(R.string.weather_day_length, "${dayLen / 60}:${String.format(Locale.US, "%02d", dayLen % 60)}"),
+            12f, alpha = 0.9f,
+        ).apply { gravity = Gravity.CENTER; setPadding(0, dp(activity, 6), 0, 0) })
+        split.addView(arcColumn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(split)
+        return card
+    }
+
     /** The weather tab: current conditions and details, then the hourly (left to right) and daily forecast. */
     fun loadWeatherTab(activity: Activity, body: LinearLayout, ageText: () -> String) {
         body.removeAllViews()
@@ -614,20 +794,7 @@ object DetailDialogs {
                 if (activity.isFinishing) return@runOnUiThread
                 if (forecast == null) { status.text = activity.getString(R.string.forecast_failed); return@runOnUiThread }
                 body.removeView(status)
-                val details = ArrayList<String>()
-                forecast.feels?.let { details.add(activity.getString(R.string.weather_feels, it)) }
-                forecast.humidity?.let { details.add(activity.getString(R.string.weather_humidity, it)) }
-                forecast.windKmh?.let { details.add(activity.getString(R.string.weather_wind, it)) }
-                forecast.sunrise?.let { details.add(activity.getString(R.string.weather_sunrise, it)) }
-                forecast.sunset?.let { details.add(activity.getString(R.string.weather_sunset, it)) }
-                if (details.isNotEmpty()) {
-                    val card = card(activity)
-                    for ((detailIndex, line) in details.withIndex()) {
-                        if (detailIndex > 0) card.addView(divider(activity))
-                        card.addView(text(activity, line, 15f).apply { setPadding(0, dp(activity, 6), 0, dp(activity, 6)) })
-                    }
-                    body.addView(card)
-                }
+                weatherDetailsCard(activity, forecast)?.let { body.addView(it) }
                 val forecastBody = LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(0, dp(activity, 16), 0, 0)
@@ -636,5 +803,44 @@ object DetailDialogs {
                 body.addView(forecastBody)
             }
         }.start()
+    }
+}
+
+/** Sunrise-sunset arc: horizon line, day arc, sun at [fraction] of the day (0 sunrise, 1 sunset). */
+private class SunArcView(context: android.content.Context, private val fraction: Float) : View(context) {
+    private val arcPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = 5f
+        strokeCap = android.graphics.Paint.Cap.ROUND
+    }
+    private val sunPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFC93B.toInt()
+    }
+    private val glowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x55FFC93B
+    }
+    private val horizonPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x66888888
+        strokeWidth = 2f
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        val pad = 18f
+        val w = width - pad * 2
+        val horizonY = height - 22f
+        val topY = 24f
+        val rect = android.graphics.RectF(pad, topY, pad + w, horizonY + (horizonY - topY))
+        // remaining arc (dim) then travelled arc (warm)
+        arcPaint.color = 0x553D6FE0
+        canvas.drawArc(rect, 180f, 180f, false, arcPaint)
+        arcPaint.color = 0xFFF2A93B.toInt()
+        canvas.drawArc(rect, 180f, 180f * fraction, false, arcPaint)
+        canvas.drawLine(pad - 6f, horizonY, pad + w + 6f, horizonY, horizonPaint)
+        val angle = Math.toRadians(180.0 + 180.0 * fraction)
+        val cx = rect.centerX() + (rect.width() / 2f) * Math.cos(angle).toFloat()
+        val cy = rect.centerY() + (rect.height() / 2f) * Math.sin(angle).toFloat()
+        canvas.drawCircle(cx, cy, 20f, glowPaint)
+        canvas.drawCircle(cx, cy, 11f, sunPaint)
     }
 }

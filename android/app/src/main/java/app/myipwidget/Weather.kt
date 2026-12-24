@@ -15,7 +15,7 @@ class DayPoint(val weekday: Int, val label: String, val code: Int, val max: Int,
 class Forecast(
     val hours: List<HourPoint>, val days: List<DayPoint>,
     val feels: Int? = null, val humidity: Int? = null, val windKmh: Int? = null,
-    val sunrise: String? = null, val sunset: String? = null,
+    val sunrise: String? = null, val sunset: String? = null, val uvMax: Double? = null,
 )
 
 /**
@@ -124,7 +124,7 @@ object Weather {
         val url = "https://api.open-meteo.com/v1/forecast?latitude=" + coord(lat) +
             "&longitude=" + coord(lon) +
             "&current=apparent_temperature,relative_humidity_2m,wind_speed_10m" +
-            "&hourly=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset" +
+            "&hourly=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max" +
             "&forecast_days=7&timezone=auto"
         val body = IpLookup.httpGet(url, 100_000) ?: return null
         return try {
@@ -170,9 +170,11 @@ object Weather {
                 current?.optDouble(key, Double.NaN)?.takeIf { !it.isNaN() }?.let { Math.round(it).toInt() }
             fun sunTime(key: String): String? =
                 daily.optJSONArray(key)?.optString(0)?.takeIf { it.length >= 16 }?.substring(11, 16)
+            val uvRaw = daily.optJSONArray("uv_index_max")?.optString(0)?.toDoubleOrNull() ?: Double.NaN
+            val uv = if (!uvRaw.isNaN() && uvRaw in 0.0..20.0) uvRaw else null
             if (hours.isEmpty() && days.isEmpty()) null else Forecast(
                 hours, days, curInt("apparent_temperature"), curInt("relative_humidity_2m"),
-                curInt("wind_speed_10m"), sunTime("sunrise"), sunTime("sunset"),
+                curInt("wind_speed_10m"), sunTime("sunrise"), sunTime("sunset"), uv,
             )
         } catch (e: Exception) {
             null
