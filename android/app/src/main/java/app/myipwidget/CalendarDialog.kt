@@ -229,7 +229,7 @@ object CalendarDialog {
             }
             val occasionRows = (monthOccasions.size + 1) / 2
             // +26dp for the info card's padding, divider and margins
-            val fixedDp = 16 + 30 + 18 + 24 + 44 + 46 + 26 +
+            val fixedDp = 16 + 30 + 18 + 32 + 44 + 46 + 26 +
                 (if (monthOccasions.isEmpty()) 22 else 24 + occasionRows * 22)
             val firstOffset = PersianDate.toGregorian(year, month, 1).get(Calendar.DAY_OF_WEEK) % 7
             val weeks = ((firstOffset + monthDays + 6) / 7).coerceIn(4, 6)
@@ -238,7 +238,17 @@ object CalendarDialog {
             grid.removeAllViews()
             val head = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
             for (name in listOf("ش", "ی", "د", "س", "چ", "پ", "ج")) {
-                head.addView(cell(name, true).apply { alpha = 0.85f }, LinearLayout.LayoutParams(0, dp(activity, 24), 1f))
+                // weekday letters (ش چ پ ج) have tall glyphs/dots: smaller
+                // text, font padding kept and a taller row, or tops clip
+                head.addView(TextView(activity).apply {
+                    text = name
+                    gravity = Gravity.CENTER
+                    includeFontPadding = true
+                    textSize = 16f
+                    typeface = Typeface.DEFAULT_BOLD
+                    alpha = 0.85f
+                    setPadding(0, dp(activity, 3), 0, dp(activity, 1))
+                }, LinearLayout.LayoutParams(0, dp(activity, 32), 1f))
             }
             grid.addView(head)
 
