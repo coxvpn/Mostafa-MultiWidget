@@ -496,6 +496,7 @@ class IpWidget : AppWidgetProvider() {
                 views.setTextViewText(R.id.country2, display.title)
             }
             views.setViewVisibility(R.id.clock, if (clock || glass) View.VISIBLE else View.GONE)   // the glass layouts are built around the clock
+            views.setViewVisibility(R.id.flag, if (clock) View.GONE else View.VISIBLE)   // clock mode: no flag above the country
             views.setTextViewText(R.id.flag, display.flag)
             views.setTextViewText(R.id.country, display.title)
             views.setTextViewText(R.id.refresh, if (busy) "…" else if (dataStale(context)) "↻•" else "↻")   // • = data over an hour old
