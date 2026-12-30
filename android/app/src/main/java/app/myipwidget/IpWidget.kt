@@ -524,10 +524,8 @@ class IpWidget : AppWidgetProvider() {
             if (styled) {
                 val night = Calendar.getInstance().get(Calendar.HOUR_OF_DAY).let { it < 6 || it >= 18 }
                 val code = weather?.code ?: 0
-                views.setTextViewText(
-                    R.id.sun,
-                    if (weather == null) "" else if (night && code == 0) "\uD83C\uDF19" else Weather.symbol(code),
-                )
+                views.setViewVisibility(R.id.sun, if (weather == null) View.INVISIBLE else View.VISIBLE)
+                if (weather != null) views.setImageViewResource(R.id.sun, Weather.iconRes(code, night))
                 // the tile's colour follows the weather
                 if (!plainWeather) views.setInt(R.id.weather_box, "setBackgroundResource", skyTile(code, night))
                 views.setTextViewText(R.id.weather, if (weather != null) Math.round(weather.temp).toString() + "\u00B0" else "\u2026")

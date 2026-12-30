@@ -31,7 +31,7 @@ object R {
         const val qibla_calibrate = 23
         const val qibla_no_sensor = 24
     }
-    object drawable { const val card_bg = 100; const val card_c0 = 101; const val line_soft = 102 }
+    object drawable { const val card_bg = 100; const val card_c0 = 101; const val line_soft = 102; const val wx_sun = 103; const val wx_moon = 104; const val wx_partly = 105; const val wx_cloud = 106; const val wx_fog = 107; const val wx_rain = 108; const val wx_snow = 109; const val wx_thunder = 110 }
     object color { const val widget_text = 200 }
     object array { const val day_short = 300 }
 }

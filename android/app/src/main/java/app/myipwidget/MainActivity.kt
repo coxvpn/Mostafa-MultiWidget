@@ -1141,7 +1141,7 @@ class MainActivity : Activity() {
         if (Prefs.hasCity(this) && weather != null) {
             tile.visibility = View.VISIBLE
             val night = now.get(java.util.Calendar.HOUR_OF_DAY).let { it < 6 || it >= 18 }
-            findViewById<TextView>(R.id.sun_now).text = if (night && weather.code == 0) "\uD83C\uDF19" else Weather.symbol(weather.code)
+            findViewById<android.widget.ImageView>(R.id.sun_now).setImageResource(Weather.iconRes(weather.code, night))
             weatherNow.text = Math.round(weather.temp).toString() + "\u00B0"
             findViewById<TextView>(R.id.range_now).text = Weather.range(weather)
             findViewById<TextView>(R.id.aqi_now).apply {

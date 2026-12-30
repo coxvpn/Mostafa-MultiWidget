@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.view.Gravity
 import android.view.View
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -346,7 +347,7 @@ object DetailDialogs {
                 // the strip runs left to right: "now" first at the left, later hours to the right
                 val label = if (index == 0) activity.getString(R.string.weather_now_label) else hour.label
                 column.addView(text(activity, label, 11f, index == 0, if (index == 0) 1f else 0.85f).apply { gravity = Gravity.CENTER })
-                column.addView(text(activity, Weather.symbol(hour.code), 22f).apply { gravity = Gravity.CENTER })
+                column.addView(ImageView(activity).apply { setImageResource(Weather.iconRes(hour.code)) }, LinearLayout.LayoutParams(dp(activity, 30), dp(activity, 30)).apply { gravity = Gravity.CENTER_HORIZONTAL })
                 column.addView(text(activity, hour.temp.toString() + "\u00B0", 14f, true).apply { gravity = Gravity.CENTER })
                 strip.addView(column, LinearLayout.LayoutParams(dp(activity, 54), LinearLayout.LayoutParams.WRAP_CONTENT))
             }
@@ -415,7 +416,7 @@ object DetailDialogs {
                 }
                 row.addView(text(activity, names[day.weekday % 7], 14f, true), LinearLayout.LayoutParams(dp(activity, 56), LinearLayout.LayoutParams.WRAP_CONTENT))
                 row.addView(text(activity, day.label, 13f, alpha = 0.85f), LinearLayout.LayoutParams(dp(activity, 56), LinearLayout.LayoutParams.WRAP_CONTENT))
-                row.addView(text(activity, Weather.symbol(day.code), 20f), LinearLayout.LayoutParams(dp(activity, 40), LinearLayout.LayoutParams.WRAP_CONTENT))
+                row.addView(ImageView(activity).apply { setImageResource(Weather.iconRes(day.code)) }, LinearLayout.LayoutParams(dp(activity, 32), dp(activity, 32)))
                 row.addView(
                     text(activity, "\u25B2" + day.max + "\u00B0   \u25BC" + day.min + "\u00B0", 14f, true).apply { gravity = Gravity.END },
                     LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
@@ -755,7 +756,7 @@ object DetailDialogs {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(activity, 6), 0, dp(activity, 2))
             }
-            row.addView(text(activity, Weather.symbol(cached.code), 40f))
+            row.addView(ImageView(activity).apply { setImageResource(Weather.iconRes(cached.code)) }, LinearLayout.LayoutParams(dp(activity, 56), dp(activity, 56)))
             row.addView(text(activity, Math.round(cached.temp).toString() + "\u00B0", 52f, true).apply {
                 setPadding(dp(activity, 10), 0, dp(activity, 10), 0)
             })

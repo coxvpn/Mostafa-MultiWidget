@@ -789,12 +789,24 @@ object Weather {
     fun symbol(code: Int): String = when (code) {
         0 -> "☀️"                                   // sun
         1, 2 -> "⛅"                                      // sun behind cloud
-        3 -> "☁️"                                   // cloud
+        3 -> "🌥️"                                   // cloud
         45, 48 -> "🌫️"                        // fog
         51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> "🌧️"  // rain
         71, 73, 75, 77, 85, 86 -> "❄️"              // snow
         95, 96, 99 -> "⛈️"                          // thunderstorm
-        else -> "☁️"
+        else -> "🌥️"
+    }
+
+    /** Transparent vector icon for a weather code; emoji cloud renders as a light square on Samsung dark mode. */
+    fun iconRes(code: Int, night: Boolean = false): Int = when {
+        night && code == 0 -> R.drawable.wx_moon
+        code == 0 -> R.drawable.wx_sun
+        code == 1 || code == 2 -> R.drawable.wx_partly
+        code == 45 || code == 48 -> R.drawable.wx_fog
+        code in intArrayOf(51,53,55,56,57,61,63,65,66,67,80,81,82) -> R.drawable.wx_rain
+        code in intArrayOf(71,73,75,77,85,86) -> R.drawable.wx_snow
+        code in intArrayOf(95,96,99) -> R.drawable.wx_thunder
+        else -> R.drawable.wx_cloud
     }
 
     /** The words for a weather code, for the weather tab. */
