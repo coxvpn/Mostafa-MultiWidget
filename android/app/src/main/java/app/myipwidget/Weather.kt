@@ -109,7 +109,11 @@ object Weather {
             } catch (e: Exception) {
                 // only the current temperature is known: max/min stay NaN
             }
-            WeatherInfo(temp, current.getInt("weather_code"), max, min, fetchAqi(lat, lon))
+            val model = WeatherInfo(temp, current.getInt("weather_code"), max, min, fetchAqi(lat, lon))
+            // «الان» از ایستگاه واقعی نزدیک شهر؛ مدل پیش‌بینی گاهی بارون
+            // همین لحظه رو جا می‌اندازه (کرج، ۹ دی: مدل نیمه‌ابری، ایستگاه پیام بارون)
+            val station = fetchStation(lat, lon)
+            if (station == null) model else model.copy(temp = station.first, code = station.second)
         } catch (e: Exception) {
             null
         }
@@ -246,6 +250,82 @@ object Weather {
         val nowLon = Prefs.cityLon(context)
         if (nowLat == null || nowLon == null || !samePlace(lat, lon, nowLat, nowLon)) return
         Alerts.rain(context, found.first, found.second)
+    }
+
+    // ------------------------------------------------- ایستگاه واقعی (METAR)
+    /** ایستگاه‌های هواشناسی فرودگاه‌های ایران: کد، عرض، طول. */
+    private val stations = listOf(
+        Triple("OIIP", 35.776, 50.827), Triple("OIII", 35.689, 51.313),
+        Triple("OIIE", 35.416, 51.152), Triple("OIMM", 36.235, 59.641),
+        Triple("OIFM", 32.751, 51.861), Triple("OISS", 29.539, 52.589),
+        Triple("OITT", 38.133, 46.235), Triple("OIAW", 31.337, 48.762),
+        Triple("OIKB", 30.273, 56.952), Triple("OIZH", 29.476, 60.906),
+        Triple("OIKQ", 26.755, 56.902), Triple("OIBK", 26.526, 53.980),
+        Triple("OIGG", 37.325, 49.605), Triple("OITL", 38.325, 48.424),
+        Triple("OITR", 37.668, 45.068), Triple("OICC", 34.346, 47.158),
+        Triple("OICS", 35.245, 47.009), Triple("OIYY", 31.905, 54.276),
+        Triple("OIKP", 27.218, 56.378), Triple("OIBB", 28.945, 50.835),
+        Triple("OING", 36.909, 54.401), Triple("OINZ", 36.635, 53.193),
+        Triple("OIMB", 32.898, 59.266), Triple("OIMN", 37.493, 57.308),
+        Triple("OIHR", 34.172, 49.849), Triple("OITZ", 36.774, 48.355),
+        Triple("OICI", 33.586, 46.404), Triple("OICK", 33.435, 48.283),
+        Triple("OISY", 30.704, 51.545), Triple("OIAA", 30.371, 48.228),
+        Triple("OIAM", 30.556, 49.152), Triple("OIZC", 25.443, 60.382),
+        Triple("OIKM", 29.084, 58.357), Triple("OISL", 27.674, 54.384),
+        Triple("OITK", 38.433, 44.926), Triple("OIMJ", 36.426, 54.942),
+        Triple("OIMS", 36.168, 57.595), Triple("OIFK", 33.895, 51.577),
+        Triple("OIHH", 35.215, 48.653), Triple("OIFS", 32.297, 50.842),
+    )
+
+    private fun distanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2)
+        return 6371.0 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+    }
+
+    /** کد هوای ایستگاه (مثل ‎-RA‎ بارون خفیف) به کد نمایشی برنامه. */
+    internal fun stationCode(wx: String, cover: String): Int {
+        val w = wx.uppercase(Locale.US)
+        return when {
+            w.contains("TS") -> 95
+            w.contains("SN") || w.contains("SG") || w.contains("PL") -> 73
+            w.contains("RA") -> if (w.contains("+RA")) 65 else if (w.contains("-RA")) 61 else 63
+            w.contains("DZ") -> 51
+            w.contains("FG") || w.contains("BR") || w.contains("HZ") || w.contains("FU") -> 45
+            else -> when (cover.uppercase(Locale.US)) {
+                "CLR", "SKC", "CAVOK" -> 0
+                "FEW" -> 1
+                "SCT" -> 2
+                else -> 3
+            }
+        }
+    }
+
+    /**
+     * دما و وضعیت همین لحظه از نزدیک‌ترین ایستگاه (تا ۸۰ کیلومتر)، فقط وقتی
+     * گزارشش تازه‌ست (کمتر از دو ساعت). وگرنه null و مدل پیش‌بینی می‌مونه.
+     */
+    private fun fetchStation(lat: Double, lon: Double): Pair<Double, Int>? {
+        val nearest = stations.minByOrNull { distanceKm(lat, lon, it.second, it.third) } ?: return null
+        if (distanceKm(lat, lon, nearest.second, nearest.third) > 80.0) return null
+        val url = "https://aviationweather.gov/api/data/metar?ids=" + nearest.first + "&format=json"
+        val body = IpLookup.httpGet(url) ?: return null
+        return try {
+            val array = org.json.JSONArray(body)
+            if (array.length() == 0) return null
+            val item = array.getJSONObject(0)
+            val obs = item.optLong("obsTime", 0L) * 1000L
+            val age = System.currentTimeMillis() - obs
+            if (obs == 0L || age < -30 * 60 * 1000L || age > 2 * 60 * 60 * 1000L) return null
+            val temp = item.optDouble("temp", Double.NaN)
+            if (temp.isNaN() || temp < -90.0 || temp > 65.0) return null
+            Pair(temp, stationCode(item.optString("wxString"), item.optString("cover")))
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /** Air quality (US AQI, model value — approximate) from Open-Meteo; -1 when it cannot be read. */

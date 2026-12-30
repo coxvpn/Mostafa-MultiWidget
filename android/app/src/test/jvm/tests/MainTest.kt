@@ -292,6 +292,15 @@ private fun testWeatherRules() {
     checkEq("high unknown is empty", "", Weather.high(partial))
     checkEq("range known", "▲15° ▼3°", Weather.range(WeatherInfo(10.0, 0, 15.0, 3.0, -1)))
 
+    // station (METAR) codes: light rain in Karaj must read as rain, not partly cloudy
+    checkEq("station -RA is rain", 61, Weather.stationCode("-RA BR", "OVC"))
+    checkEq("station +RA is heavy rain", 65, Weather.stationCode("+RA", "OVC"))
+    checkEq("station SN is snow", 73, Weather.stationCode("-SN", "OVC"))
+    checkEq("station TS is thunder", 95, Weather.stationCode("TSRA", "OVC"))
+    checkEq("station FG is fog", 45, Weather.stationCode("FG", "OVC"))
+    checkEq("station clear cover", 0, Weather.stationCode("", "CLR"))
+    checkEq("station overcast cover", 3, Weather.stationCode("", "OVC"))
+
     // failure backoff for the main refresh and for the forecast
     resetState()
     val attemptAt = System.currentTimeMillis() - 60_000

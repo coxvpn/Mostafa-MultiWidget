@@ -138,6 +138,8 @@ class JSONObject internal constructor(private val map: Map<String, Any?>) {
 }
 
 class JSONArray internal constructor(private val list: List<Any?>) {
+    constructor(text: String) : this(((Parser(text).parse() as? JSONArray)?.list) ?: throw JSONException("not an array"))
+    fun getJSONObject(index: Int): JSONObject = optJSONObject(index) ?: throw JSONException("no object $index")
     fun length() = list.size
     fun isNull(index: Int) = list.getOrNull(index) == null
     fun optJSONObject(index: Int): JSONObject? = list.getOrNull(index) as? JSONObject
