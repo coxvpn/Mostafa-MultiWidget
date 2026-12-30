@@ -406,7 +406,7 @@ class SpeedService : Service() {
         if (!Prefs.noticeTemp(this) || !Prefs.hasCity(this)) return ""
         val weather = Weather.cached(this) ?: return ""
         return LRM + Weather.format(weather) +
-            (if (withAqi && weather.aqi > 0) DOT + "AQI تقریبی " + weather.aqi else "") +
+            (if (withAqi && weather.aqi > 0) DOT + "آلودگی هوا " + weather.aqi else "") +
             DOT + FSI + (if (withAqi) Prefs.cityLabel(this) else Prefs.cityName(this)) + PDI + LRM +
             (if (withAqi && !Prefs.noticeDate(this)) (Occasions.today()?.let { DOT + FSI + Occasions.sign(it) + PDI } ?: "") else "")
     }

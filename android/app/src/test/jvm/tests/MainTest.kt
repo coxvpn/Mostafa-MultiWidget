@@ -300,6 +300,11 @@ private fun testWeatherRules() {
     checkEq("station FG is fog", 45, Weather.stationCode("FG", "OVC"))
     checkEq("station clear cover", 0, Weather.stationCode("", "CLR"))
     checkEq("station overcast cover", 3, Weather.stationCode("", "OVC"))
+    // aqms.doe.ir: nearest real station wins; unknown stays unknown («—»)
+    val aqmsBody = """{"T":"x","D":[{"R":"کرج","Lat":35.83,"Lng":50.97,"AQI":163},{"R":"تهران","Lat":35.69,"Lng":51.39,"AQI":120}]}"""
+    checkEq("aqms nearest station aqi", 163, Weather.parseAqms(aqmsBody, 35.84, 50.94)?.second)
+    checkEq("aqms empty body", null, Weather.parseAqms("{}", 35.84, 50.94))
+    checkEq("aqms garbage body", null, Weather.parseAqms("not json", 35.84, 50.94))
 
     // failure backoff for the main refresh and for the forecast
     resetState()

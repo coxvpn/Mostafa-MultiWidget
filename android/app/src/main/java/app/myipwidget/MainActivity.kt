@@ -1148,11 +1148,15 @@ class MainActivity : Activity() {
                 if (weather.aqi >= 0) {
                     val level = Weather.aqiLevel(weather.aqi)
                     visibility = View.VISIBLE
-                    text = "AQI تقریبی " + weather.aqi
+                    text = "آلودگی هوا " + weather.aqi
                     setBackgroundResource(intArrayOf(R.drawable.aqi_bg_0, R.drawable.aqi_bg_1, R.drawable.aqi_bg_2, R.drawable.aqi_bg_3, R.drawable.aqi_bg_4, R.drawable.aqi_bg_5)[level.coerceIn(0, 5)])
                     setTextColor(if (level == 1 || level == 2) 0xFF222222.toInt() else 0xFFFFFFFF.toInt())
                 } else {
-                    visibility = View.GONE
+                    // سامانه ملی نرسید (مثلاً VPN روشن): «—» به‌جای عدد تقریبی
+                    visibility = View.VISIBLE
+                    text = "آلودگی هوا —"
+                    setBackgroundResource(R.drawable.aqi_bg_1)
+                    setTextColor(0xFF222222.toInt())
                 }
             }
             findViewById<TextView>(R.id.city_now).text = "\u2068" + Prefs.cityLabel(this) + "\u2069"

@@ -544,10 +544,15 @@ class IpWidget : AppWidgetProvider() {
                 views.setTextViewText(R.id.temp_low, Weather.low(weather))
             }
             val aqi = weather?.aqi ?: -1
-            if (showWeather && Prefs.showAqi(context) && aqi >= 0) {
+            if (showWeather && Prefs.showAqi(context) && aqi < 0) {
+                views.setViewVisibility(R.id.aqi, View.VISIBLE)
+                views.setTextViewText(R.id.aqi, if (glass) "آلودگی هوا: —" else "آلودگی هوا —")
+                views.setInt(R.id.aqi, "setBackgroundResource", AQI_BACKGROUNDS[1])
+                views.setTextColor(R.id.aqi, 0xFF222222.toInt())
+            } else if (showWeather && Prefs.showAqi(context) && aqi >= 0) {
                 val level = Weather.aqiLevel(aqi)
                 views.setViewVisibility(R.id.aqi, View.VISIBLE)
-                views.setTextViewText(R.id.aqi, if (glass) "AQI تقریبی: $aqi" else "AQI تقریبی $aqi")
+                views.setTextViewText(R.id.aqi, if (glass) "آلودگی هوا: $aqi" else "آلودگی هوا $aqi")
                 views.setInt(R.id.aqi, "setBackgroundResource", AQI_BACKGROUNDS[level])
                 views.setTextColor(R.id.aqi, if (level == 1 || level == 2) 0xFF222222.toInt() else 0xFFFFFFFF.toInt())
             } else {

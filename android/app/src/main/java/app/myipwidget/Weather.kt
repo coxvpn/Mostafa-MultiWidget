@@ -21,8 +21,10 @@ class Forecast(
 /**
  * [max] and [min] are today's highest and lowest temperature, or NaN when the
  * feed did not give them (never invented from the current temperature).
- * [aqi] is the US air-quality index from Open-Meteo's model — an approximate
- * value («AQI تقریبی»), not a station measurement — or -1 when unknown.
+ * [aqi] is the real station index from Iran's national system
+ * (aqms.doe.ir), nearest station to the city — or -1 when it cannot be
+ * read (e.g. VPN on: foreign IPs are blocked). Never a model value:
+ * the user wants reality only, «—» instead of an approximate number.
  */
 data class WeatherInfo(val temp: Double, val code: Int, val max: Double, val min: Double, val aqi: Int)
 
@@ -328,16 +330,109 @@ object Weather {
         }
     }
 
-    /** Air quality (US AQI, model value — approximate) from Open-Meteo; -1 when it cannot be read. */
+    // ------------------------------------------- آلودگی هوای واقعی (سامانه ملی)
+    /**
+     * شاخص آلودگی از نزدیک‌ترین ایستگاه سامانه ملی پایش آلودگی هوا
+     * (aqms.doe.ir). از خارج ایران جواب نمی‌ده (VPN روشن = قطع)، و طبق
+     * خواسته کاربر در اون حالت عدد مدل نشون داده نمی‌شه: -1 یعنی «—».
+     */
     private fun fetchAqi(lat: Double, lon: Double): Int {
-        val url = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + coord(lat) +
-            "&longitude=" + coord(lon) + "&current=us_aqi&timezone=auto"
-        val body = IpLookup.httpGet(url) ?: return -1
+        // اول کوکی نشست از خود سایت، بعد داده ایستگاه‌ها (دو بخش کشور)
+        val cookie = aqmsCookie() ?: return -1
+        var best: Pair<Double, Int>? = null
+        for (id in intArrayOf(1, 2)) {
+            val body = aqmsGet("https://aqms.doe.ir/Home/LoadAQIMap?id=$id", cookie) ?: continue
+            val found = parseAqms(body, lat, lon) ?: continue
+            if (best == null || found.first < best.first) best = found
+        }
+        // ایستگاه خیلی دور یعنی شهر ایستگاه نداره؛ عدد شهر دیگه نشون نده
+        return if (best != null && best.first <= 60.0) best.second else -1
+    }
+
+    private fun aqmsCookie(): String? {
+        var conn: java.net.HttpURLConnection? = null
         return try {
-            val value = JSONObject(body).getJSONObject("current").optDouble("us_aqi", Double.NaN)
-            if (value.isNaN() || value < 0 || value > 1000) -1 else Math.round(value).toInt()
+            conn = (java.net.URL("https://aqms.doe.ir/Home/LoadAQIMap?")
+                .openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 5000; readTimeout = 5000; useCaches = false
+                setRequestProperty("Connection", "close")
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) Mostafa-MultiWidget")
+            }
+            conn.responseCode
+            val cookies = conn.headerFields["Set-Cookie"] ?: return ""
+            cookies.joinToString("; ") { it.substringBefore(';') }
         } catch (e: Exception) {
-            -1
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun aqmsGet(url: String, cookie: String): String? {
+        var conn: java.net.HttpURLConnection? = null
+        return try {
+            conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 5000; readTimeout = 5000; useCaches = false
+                setRequestProperty("Connection", "close")
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) Mostafa-MultiWidget")
+                setRequestProperty("Accept", "application/json, text/javascript, */*; q=0.01")
+                setRequestProperty("X-Requested-With", "XMLHttpRequest")
+                if (cookie.isNotEmpty()) setRequestProperty("Cookie", cookie)
+            }
+            if (conn.responseCode != 200) null
+            else conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+        } catch (e: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /**
+     * نزدیک‌ترین ایستگاه به شهر از پاسخ سامانه: (فاصله کیلومتر، شاخص).
+     * نام فیلدها مستند نیست، پس دفاعی خوانده می‌شه: مختصات از فیلدهای
+     * lat/lng یا هر عدد اعشاری در محدوده ایران، شاخص از فیلد AQI/Index.
+     */
+    internal fun parseAqms(body: String, lat: Double, lon: Double): Pair<Double, Int>? {
+        return try {
+            val root = JSONObject(body)
+            val data = root.optJSONArray("D") ?: root.optJSONArray("Data") ?: return null
+            var best: Pair<Double, Int>? = null
+            for (i in 0 until data.length()) {
+                val item = data.optJSONObject(i) ?: continue
+                var sLat = Double.NaN
+                var sLon = Double.NaN
+                var aqi = -1
+                val keys = item.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val lower = key.lowercase(Locale.US)
+                    val value = item.optDouble(key, Double.NaN)
+                    if (value.isNaN()) continue
+                    when {
+                        lower.contains("lat") || key == "Y" -> sLat = value
+                        lower.contains("lng") || lower.contains("lon") || key == "X" -> sLon = value
+                        lower.contains("aqi") || lower == "index" || key == "A" || key == "I" ->
+                            if (value in 0.0..500.0) aqi = Math.round(value).toInt()
+                    }
+                }
+                if (sLat.isNaN() || sLon.isNaN()) {
+                    // مختصات با نام دیگه: عدد اعشاری در محدوده ایران
+                    val k2 = item.keys()
+                    while (k2.hasNext()) {
+                        val v = item.optDouble(k2.next(), Double.NaN)
+                        if (v.isNaN() || v == Math.floor(v)) continue
+                        if (sLat.isNaN() && v in 24.0..40.0) sLat = v
+                        else if (sLon.isNaN() && v in 44.0..64.0) sLon = v
+                    }
+                }
+                if (sLat.isNaN() || sLon.isNaN() || aqi < 0) continue
+                val dist = distanceKm(lat, lon, sLat, sLon)
+                if (best == null || dist < best.first) best = Pair(dist, aqi)
+            }
+            best
+        } catch (e: Exception) {
+            null
         }
     }
 
@@ -364,7 +459,7 @@ object Weather {
         return WeatherInfo(
             temp, p.getInt("code", 0),
             p.getFloat("max", Float.NaN).toDouble(), p.getFloat("min", Float.NaN).toDouble(),
-            p.getInt("aqi", -1),
+            if (p.getInt("aqi_src", 0) == 2) p.getInt("aqi", -1) else -1,
         )
     }
 
@@ -383,7 +478,7 @@ object Weather {
         val p = raw.split(";")
         if (p.size < 5) return null
         return try {
-            WeatherInfo(p[0].toDouble(), p[1].toInt(), p[2].toDouble(), p[3].toDouble(), p[4].toInt())
+            WeatherInfo(p[0].toDouble(), p[1].toInt(), p[2].toDouble(), p[3].toDouble(), if (p.size >= 6 && p[5] == "2") p[4].toInt() else -1)
         } catch (e: Exception) { null }
     }
 
@@ -401,9 +496,8 @@ object Weather {
      * the previous value for the same place is kept while it is still young.
      */
     private fun withKeptAqi(info: WeatherInfo, previous: WeatherInfo?, previousAt: Long): WeatherInfo {
-        if (info.aqi >= 0 || previous == null || previous.aqi < 0) return info
-        if (System.currentTimeMillis() - previousAt !in 0..AQI_KEEP_MS) return info
-        return info.copy(aqi = previous.aqi)
+        // عدد کهنه/مدل نگه داشته نمی‌شه: سامانه ملی نرسید یعنی «—»
+        return info
     }
 
     /**
@@ -415,7 +509,7 @@ object Weather {
         if (cachedForAt(context, lat, lon) > fetchStartedAt) return
         val kept = withKeptAqi(info, cachedFor(context, lat, lon), cachedForAt(context, lat, lon))
         p.edit()
-            .putString(coordKey(lat, lon), "${kept.temp};${kept.code};${kept.max};${kept.min};${kept.aqi}")
+            .putString(coordKey(lat, lon), "${kept.temp};${kept.code};${kept.max};${kept.min};${kept.aqi};2")
             .putLong(coordKey(lat, lon) + "_time", System.currentTimeMillis())
             .apply()
     }
@@ -469,6 +563,7 @@ object Weather {
             .putFloat("max", kept.max.toFloat())
             .putFloat("min", kept.min.toFloat())
             .putInt("aqi", kept.aqi)
+            .putInt("aqi_src", 2)
             .putString("lat", coord(lat))
             .putString("lon", coord(lon))
             .putLong("time", System.currentTimeMillis())

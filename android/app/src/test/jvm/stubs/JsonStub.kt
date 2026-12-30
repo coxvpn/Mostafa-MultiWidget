@@ -120,6 +120,7 @@ class JSONObject internal constructor(private val map: Map<String, Any?>) {
     constructor(text: String) : this((Parser(text).parse() as? JSONObject)?.map ?: throw JSONException("not an object"))
 
     fun has(key: String) = map.containsKey(key)
+    fun keys(): MutableIterator<String> = map.keys.toMutableList().iterator()
     fun optBoolean(key: String, def: Boolean = false) = map[key] as? Boolean ?: def
     fun optString(key: String, def: String = ""): String = when (val v = map[key]) {
         null -> def

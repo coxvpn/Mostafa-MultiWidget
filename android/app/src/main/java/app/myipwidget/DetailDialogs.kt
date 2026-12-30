@@ -770,8 +770,8 @@ object DetailDialogs {
                 ))
             }
             if (cached.aqi >= 0) {
-                // Open-Meteo AQI is a model value, so it is labelled approximate
-                head.addView(text(activity, activity.getString(R.string.weather_aqi, cached.aqi) + " \u00B7 AQI \u062A\u0642\u0631\u06CC\u0628\u06CC", 14f, alpha = 0.85f).apply {
+                // real station AQI from aqms.doe.ir; unknown shows nothing here
+                head.addView(text(activity, activity.getString(R.string.weather_aqi, cached.aqi), 14f, alpha = 0.85f).apply {
                     setPadding(0, dp(activity, 3), 0, 0)
                 })
             }

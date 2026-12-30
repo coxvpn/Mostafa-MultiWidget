@@ -127,7 +127,7 @@ abstract class SmallWidgetProvider(private val kind: Int) : AppWidgetProvider() 
                     views.setTextViewText(
                         R.id.small_sub,
                         if (weather != null) {
-                            Weather.range(weather) + (if (weather.aqi >= 0) "  •  AQI تقریبی " + weather.aqi else "") +
+                            Weather.range(weather) + (if (weather.aqi >= 0) "  •  آلودگی هوا " + weather.aqi else "") +
                                 (if (IpWidget.weatherStale(context)) " •" else "")
                         } else "",
                     )
