@@ -35,8 +35,17 @@ object Weather {
     /** After a failed fetch, wait this long before trying again (no retry loop while offline). */
     const val FAILURE_BACKOFF_MS = 5 * 60 * 1000L
 
-    /** How long a known AQI may be kept when a later fetch cannot read a new one. */
-    private const val AQI_KEEP_MS = 3 * 60 * 60 * 1000L
+    /**
+     * A known AQI is shown for at most this long after it was read. Older
+     * than that it is «—», never a stale number: on 9 Dey the widget sat on
+     * 131 from morning to afternoon because the cached value had no expiry
+     * and a failed weather fetch never reached the AQI fetch at all.
+     */
+    const val AQI_MAX_AGE_MS = 2 * 60 * 60 * 1000L
+
+    /** True only for a real AQI read within [AQI_MAX_AGE_MS] (legacy cache has no read time: unknown). */
+    internal fun aqiFresh(aqi: Int, aqiAt: Long, now: Long): Boolean =
+        aqi >= 0 && aqiAt > 0L && now - aqiAt in 0..AQI_MAX_AGE_MS
 
     /** Single-flight: one weather fetch at a time, so a slow answer cannot race a newer one. */
     private val lock = Any()
@@ -466,25 +475,34 @@ object Weather {
     // آخرین مرحله خطای آلودگی، برای تشخیص روی گوشی (بدون عدد ساختگی)
     @Volatile var aqiDiag: String = ""
 
-    private fun fetchAqi(lat: Double, lon: Double): Int {
+    internal fun fetchAqi(lat: Double, lon: Double): Int {
         // دقیقاً مثل کتابخانه aqms-iran: اول کوکی نشست از LoadAQIMap? ،
         // بعد GET دو بخش کشور. سرور کند است؛ تایم‌اوت ۵ ثانیه‌ای قبلی
         // روی اینترنت ایران قبل از جواب قطع می‌شد.
         val cookie = aqmsCookie()
         var best: Pair<Double, Int>? = null
         var sawBody = false
+        var staleStamp = false
         for (id in intArrayOf(1, 2)) {
-            val body = aqmsGet("https://aqms.doe.ir/Home/LoadAQIMap?id=$id", cookie) ?: continue
+            // minute cache-buster: an intermediary must not serve this
+            // morning's answer all day
+            val bust = System.currentTimeMillis() / 60_000L
+            val body = aqmsGet("https://aqms.doe.ir/Home/LoadAQIMap?id=$id&_=$bust", cookie) ?: continue
             sawBody = true
+            if (aqmsStampStale(body)) { staleStamp = true; continue }
             val found = parseAqms(body, lat, lon) ?: continue
             if (best == null || found.first < best.first) best = found
         }
         if (best == null) {
             // مسیر دوم کتابخانه: POST منطقه‌ها با تاریخ شمسی همین ساعت
             val body = aqmsRegionPost(cookie)
-            if (body != null) { sawBody = true; best = parseAqms(body, lat, lon) }
+            if (body != null) {
+                sawBody = true
+                if (aqmsStampStale(body)) staleStamp = true else best = parseAqms(body, lat, lon)
+            }
         }
         aqiDiag = when {
+            best == null && staleStamp -> "داده سامانه به‌روز نیست"
             best == null && !sawBody -> "سامانه ملی جواب نداد"
             best == null -> "پاسخ سامانه خوانده نشد"
             best.first > 60.0 -> "ایستگاه نزدیک نیست (${best.first.toInt()} کیلومتر)"
@@ -587,6 +605,52 @@ object Weather {
     }
 
     /**
+     * زمان داده در پاسخ سامانه (فیلد T و مانند آن)، به میلی‌ثانیه، یا null
+     * وقتی خوانده نمی‌شود. تاریخ شمسی و میلادی هر دو پذیرفته می‌شوند؛
+     * فقط وقتی زمان با اطمینان خوانده شود مبنای رد داده قدیمی است.
+     */
+    internal fun parseAqmsStamp(body: String): Long? {
+        return try {
+            val root = JSONObject(body.trim().trimStart('\uFEFF'))
+            var raw = ""
+            for (key in arrayOf("T", "Time", "Date", "DateTime", "UpdateTime", "LastUpdate")) {
+                val v = root.optString(key).trim()
+                if (v.isNotEmpty()) { raw = v; break }
+            }
+            if (raw.isEmpty()) return null
+            val latin = raw.map { c -> when (c) {
+                in '\u06F0'..'\u06F9' -> '0' + (c - '\u06F0')
+                in '\u0660'..'\u0669' -> '0' + (c - '\u0660')
+                else -> c
+            } }.joinToString("")
+            val nums = Regex("\\d+").findAll(latin).map { it.value.toLong() }.toList()
+            if (nums.size == 1 && nums[0] > 1_000_000_000L)
+                return if (nums[0] > 100_000_000_000L) nums[0] else nums[0] * 1000L
+            if (nums.size < 5) return null   // date alone is too coarse to judge
+            val (y, mo, d, h, mi) = nums.take(5).map { it.toInt() }
+            if (mo !in 1..12 || d !in 1..31 || h !in 0..23 || mi !in 0..59) return null
+            val cal = if (y in 1300..1500) PersianDate.toGregorian(y, mo, d)
+                else if (y in 2000..2100) java.util.Calendar.getInstance().apply {
+                    clear(); set(y, mo - 1, d, 12, 0, 0)
+                } else return null
+            cal.timeZone = java.util.TimeZone.getTimeZone("Asia/Tehran")
+            cal.set(java.util.Calendar.HOUR_OF_DAY, h)
+            cal.set(java.util.Calendar.MINUTE, mi)
+            cal.set(java.util.Calendar.SECOND, 0)
+            cal.set(java.util.Calendar.MILLISECOND, 0)
+            cal.timeInMillis
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** True when the response confidently carries data older than [AQI_MAX_AGE_MS]. */
+    internal fun aqmsStampStale(body: String, now: Long = System.currentTimeMillis()): Boolean {
+        val stamp = parseAqmsStamp(body) ?: return false
+        return now - stamp > AQI_MAX_AGE_MS || stamp - now > 60 * 60 * 1000L
+    }
+
+    /**
      * نزدیک‌ترین ایستگاه به شهر از پاسخ سامانه: (فاصله کیلومتر، شاخص).
      * نام فیلدها مستند نیست، پس دفاعی خوانده می‌شه: مختصات از فیلدهای
      * lat/lng/X/Y یا هر عدد اعشاری در محدوده ایران، شاخص از فیلد AQI/Index.
@@ -671,10 +735,13 @@ object Weather {
             !samePlace(savedLat, savedLon, cityLat, cityLon)
         ) return null
         val temp = p.getFloat("temp", 0f).toDouble()
+        val aqi = if (p.getInt("aqi_src", 0) == 2) p.getInt("aqi", -1) else -1
         return WeatherInfo(
             temp, p.getInt("code", 0),
             p.getFloat("max", Float.NaN).toDouble(), p.getFloat("min", Float.NaN).toDouble(),
-            if (p.getInt("aqi_src", 0) == 2) p.getInt("aqi", -1) else -1,
+            // a value read hours ago (or by an old version, with no read
+            // time saved) is unknown now, not current reality
+            if (aqiFresh(aqi, p.getLong("aqi_time", 0L), System.currentTimeMillis())) aqi else -1,
         )
     }
 
@@ -693,7 +760,10 @@ object Weather {
         val p = raw.split(";")
         if (p.size < 5) return null
         return try {
-            WeatherInfo(p[0].toDouble(), p[1].toInt(), p[2].toDouble(), p[3].toDouble(), if (p.size >= 6 && p[5] == "2") p[4].toInt() else -1)
+            val aqi = if (p.size >= 6 && p[5] == "2") p[4].toInt() else -1
+            val aqiAt = prefs(context).getLong(coordKey(lat, lon) + "_aqi_time", 0L)
+            WeatherInfo(p[0].toDouble(), p[1].toInt(), p[2].toDouble(), p[3].toDouble(),
+                if (aqiFresh(aqi, aqiAt, System.currentTimeMillis())) aqi else -1)
         } catch (e: Exception) { null }
     }
 
@@ -706,13 +776,39 @@ object Weather {
         return attempt > okAt && System.currentTimeMillis() - attempt in 0 until FAILURE_BACKOFF_MS
     }
 
+    /** Why the AQI is «—», persisted so the app can say it after a restart too. */
+    fun aqiDiag(context: Context): String =
+        aqiDiag.ifEmpty { prefs(context).getString("aqi_diag", "") ?: "" }
+
     /**
-     * A partial fetch (temperature read, AQI not) must not clear a known AQI:
-     * the previous value for the same place is kept while it is still young.
+     * Saves an AQI reading on its own, without touching the temperature:
+     * the national system and Open-Meteo fail independently, and one being
+     * down (Open-Meteo hit its daily limit on 9 Dey) must not freeze the
+     * other one's value on screen all day.
      */
-    private fun withKeptAqi(info: WeatherInfo, previous: WeatherInfo?, previousAt: Long): WeatherInfo {
-        // عدد کهنه/مدل نگه داشته نمی‌شه: سامانه ملی نرسید یعنی «—»
-        return info
+    private fun storeAqiOnly(context: Context, lat: Double, lon: Double, aqi: Int) {
+        val p = prefs(context)
+        val now = System.currentTimeMillis()
+        val editor = p.edit().putString("aqi_diag", aqiDiag)
+            .putLong(coordKey(lat, lon) + "_aqi_time", if (aqi >= 0) now else 0L)
+        // per-place cache: replace only the AQI fields of the saved weather
+        val raw = p.getString(coordKey(lat, lon), null)
+        if (raw != null) {
+            val parts = raw.split(";").toMutableList()
+            if (parts.size >= 5) {
+                while (parts.size < 6) parts.add("")
+                parts[4] = aqi.toString(); parts[5] = "2"
+                editor.putString(coordKey(lat, lon), parts.joinToString(";"))
+            }
+        }
+        // main cache only when it is this place's weather
+        val savedLat = p.getString("lat", null)?.toDoubleOrNull()
+        val savedLon = p.getString("lon", null)?.toDoubleOrNull()
+        if (p.contains("temp") && savedLat != null && savedLon != null && samePlace(savedLat, savedLon, lat, lon)) {
+            editor.putInt("aqi", aqi).putInt("aqi_src", 2)
+                .putLong("aqi_time", if (aqi >= 0) now else 0L)
+        }
+        editor.apply()
     }
 
     /**
@@ -722,22 +818,32 @@ object Weather {
     private fun writeFor(context: Context, lat: Double, lon: Double, info: WeatherInfo, fetchStartedAt: Long) {
         val p = prefs(context)
         if (cachedForAt(context, lat, lon) > fetchStartedAt) return
-        val kept = withKeptAqi(info, cachedFor(context, lat, lon), cachedForAt(context, lat, lon))
+        val now = System.currentTimeMillis()
         p.edit()
-            .putString(coordKey(lat, lon), "${kept.temp};${kept.code};${kept.max};${kept.min};${kept.aqi};2")
-            .putLong(coordKey(lat, lon) + "_time", System.currentTimeMillis())
+            .putString(coordKey(lat, lon), "${info.temp};${info.code};${info.max};${info.min};${info.aqi};2")
+            .putLong(coordKey(lat, lon) + "_time", now)
+            .putLong(coordKey(lat, lon) + "_aqi_time", if (info.aqi >= 0) now else 0L)
+            .putString("aqi_diag", aqiDiag)
             .apply()
     }
 
     /** Reads the weather for one place if the saved copy is old. Background thread only. */
     fun refreshForIfStale(context: Context, lat: Double, lon: Double, maxAgeMs: Long = FRESH_MS) = synchronized(lock) {
         val p = prefs(context)
-        val age = System.currentTimeMillis() - cachedForAt(context, lat, lon)
-        if (cachedFor(context, lat, lon) != null && age in 0..maxAgeMs) return
+        val now = System.currentTimeMillis()
+        val age = now - cachedForAt(context, lat, lon)
+        val aqiAttemptAge = now - p.getLong(coordKey(lat, lon) + "_aqi_attempt", 0L)
+        if (cachedFor(context, lat, lon) != null && age in 0..maxAgeMs && aqiAttemptAge in 0..maxAgeMs) return
         if (backingOff(p, coordKey(lat, lon) + "_attempt", cachedForAt(context, lat, lon))) return
         val startedAt = System.currentTimeMillis()
-        p.edit().putLong(coordKey(lat, lon) + "_attempt", startedAt).apply()
-        val info = fetch(lat, lon) ?: return
+        p.edit().putLong(coordKey(lat, lon) + "_attempt", startedAt)
+            .putLong(coordKey(lat, lon) + "_aqi_attempt", startedAt).apply()
+        val info = fetch(lat, lon)
+        if (info == null) {
+            // weather source down: the AQI still gets its own fresh reading
+            storeAqiOnly(context, lat, lon, try { fetchAqi(lat, lon) } catch (e: Exception) { -1 })
+            return
+        }
         writeFor(context, lat, lon, info, startedAt)
     }
 
@@ -752,7 +858,11 @@ object Weather {
         val lon = Prefs.cityLon(context) ?: return
         val p = prefs(context)
         val age = System.currentTimeMillis() - p.getLong("time", 0L)
-        if (cached(context) != null && age in 0..maxAgeMs) return
+        // fresh temperature alone is not enough: an AQI not attempted for
+        // longer than the same window (or saved by an old version with no
+        // attempt/read time) forces a new reading instead of sitting stale
+        val aqiAttemptAge = System.currentTimeMillis() - p.getLong("aqi_attempt", 0L)
+        if (cached(context) != null && age in 0..maxAgeMs && aqiAttemptAge in 0..maxAgeMs) return
         // the backoff belongs to the place that failed: a newly chosen city
         // is fetched at once instead of waiting out the old city's backoff
         val attemptLat = p.getString("attempt_lat", null)?.toDoubleOrNull()
@@ -760,8 +870,15 @@ object Weather {
         val sameAttemptPlace = attemptLat != null && attemptLon != null && samePlace(lat, lon, attemptLat, attemptLon)
         if (sameAttemptPlace && backingOff(p, "attempt", p.getLong("time", 0L))) return
         val startedAt = System.currentTimeMillis()
-        p.edit().putLong("attempt", startedAt).putString("attempt_lat", coord(lat)).putString("attempt_lon", coord(lon)).apply()
-        val info = fetch(lat, lon) ?: return
+        p.edit().putLong("attempt", startedAt).putLong("aqi_attempt", startedAt)
+            .putString("attempt_lat", coord(lat)).putString("attempt_lon", coord(lon)).apply()
+        val info = fetch(lat, lon)
+        if (info == null) {
+            // Open-Meteo down must not freeze the AQI (and the reverse is
+            // already true: an AQI failure never blanks the temperature)
+            storeAqiOnly(context, lat, lon, try { fetchAqi(lat, lon) } catch (e: Exception) { -1 })
+            return
+        }
         // the per-place cache is keyed by coordinates, so it is safe either way
         writeFor(context, lat, lon, info, startedAt)
         // the main cache is the chosen city's weather: write it only if the
@@ -771,14 +888,15 @@ object Weather {
         val nowLon = Prefs.cityLon(context)
         if (nowLat == null || nowLon == null || !samePlace(lat, lon, nowLat, nowLon)) return
         if (p.getLong("time", 0L) > startedAt) return
-        val kept = withKeptAqi(info, cached(context), p.getLong("time", 0L))
         p.edit()
-            .putFloat("temp", kept.temp.toFloat())
-            .putInt("code", kept.code)
-            .putFloat("max", kept.max.toFloat())
-            .putFloat("min", kept.min.toFloat())
-            .putInt("aqi", kept.aqi)
+            .putFloat("temp", info.temp.toFloat())
+            .putInt("code", info.code)
+            .putFloat("max", info.max.toFloat())
+            .putFloat("min", info.min.toFloat())
+            .putInt("aqi", info.aqi)
             .putInt("aqi_src", 2)
+            .putLong("aqi_time", if (info.aqi >= 0) System.currentTimeMillis() else 0L)
+            .putString("aqi_diag", aqiDiag)
             .putString("lat", coord(lat))
             .putString("lon", coord(lon))
             .putLong("time", System.currentTimeMillis())

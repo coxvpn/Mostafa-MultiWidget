@@ -311,6 +311,27 @@ private fun testWeatherRules() {
         """[{"X":50.97,"Y":35.83,"A":102}]""", 35.84, 50.94)?.second)
     checkEq("aqms empty body", null, Weather.parseAqms("{}", 35.84, 50.94))
     checkEq("aqms garbage body", null, Weather.parseAqms("not json", 35.84, 50.94))
+    // a stale AQI is unknown, never current reality (131 sat all day, 9 Dey)
+    val nowMs = System.currentTimeMillis()
+    check("aqi fresh within two hours", Weather.aqiFresh(131, nowMs - 3600_000, nowMs))
+    check("aqi older than two hours hidden", !Weather.aqiFresh(131, nowMs - 3 * 3600_000, nowMs))
+    check("legacy aqi without read time hidden", !Weather.aqiFresh(131, 0L, nowMs))
+    check("unknown aqi stays unknown", !Weather.aqiFresh(-1, nowMs, nowMs))
+    wp.edit().putInt("aqi", 131).putInt("aqi_src", 2)
+        .putLong("aqi_time", nowMs - 5 * 3600_000).apply()
+    checkEq("cached stale aqi shown as unknown", -1, Weather.cached(ctx)?.aqi)
+    wp.edit().putLong("aqi_time", nowMs - 600_000).apply()
+    checkEq("cached fresh aqi shown", 131, Weather.cached(ctx)?.aqi)
+    // the national system's own data stamp: old data must not pass as now
+    check("aqms jalali stamp parsed", Weather.parseAqmsStamp(
+        "{\"T\":\"1405/10/09 06:00\",\"D\":[]}") != null)
+    check("aqms old stamp is stale", Weather.aqmsStampStale(
+        "{\"T\":\"1405/10/09 06:00\",\"D\":[]}",
+        Weather.parseAqmsStamp("{\"T\":\"1405/10/09 16:00\",\"D\":[]}")!!))
+    check("aqms fresh stamp not stale", !Weather.aqmsStampStale(
+        "{\"T\":\"1405/10/09 16:00\",\"D\":[]}",
+        Weather.parseAqmsStamp("{\"T\":\"1405/10/09 16:30\",\"D\":[]}")!!))
+    checkEq("aqms unparseable stamp ignored", null, Weather.parseAqmsStamp("{\"T\":\"x\",\"D\":[]}"))
 
     // failure backoff for the main refresh and for the forecast
     resetState()
