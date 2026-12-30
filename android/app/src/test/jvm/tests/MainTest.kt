@@ -316,7 +316,16 @@ private fun testWeatherRules() {
     checkEq("weather backoff: no new attempt", attemptAt, wp.getLong("attempt", 0))
     wp.edit().putLong("w_35.69_51.39_forecast_attempt", attemptAt)
         .putLong("w_35.69_51.39_forecast_ok", attemptAt - 3600_000).apply()
-    checkEq("forecast backoff returns null at once", null, Weather.fetchForecast(ctx, 35.6892, 51.3890))
+    checkEq("forecast backoff, no cache: null at once", null, Weather.fetchForecast(ctx, 35.6892, 51.3890))
+    // MET Norway fallback (Open-Meteo daily limit / 429 must not blank the tab)
+    checkEq("met rain code", 63, Weather.metCode("rain"))
+    checkEq("met partly code", 2, Weather.metCode("partlycloudy_day"))
+    val metBody = """{"properties":{"timeseries":[
+      {"time":"2099-01-01T00:00:00Z","data":{"instant":{"details":{"air_temperature":5.0,"relative_humidity":70.0,"wind_speed":2.0}},"next_1_hours":{"summary":{"symbol_code":"rain"}}}},
+      {"time":"2099-01-01T06:00:00Z","data":{"instant":{"details":{"air_temperature":9.0}},"next_6_hours":{"summary":{"symbol_code":"fair_day"}}}}]}}"""
+    val met = Weather.parseMetForecast(metBody, 0L)
+    check("met forecast parsed", met != null && met.hours.size == 2 && met.days.isNotEmpty())
+    checkEq("met garbage body", null, Weather.parseMetForecast("nope", 0L))
 }
 
 private fun testIpRules() {

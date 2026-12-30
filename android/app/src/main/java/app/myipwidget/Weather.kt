@@ -111,10 +111,12 @@ object Weather {
             } catch (e: Exception) {
                 // only the current temperature is known: max/min stay NaN
             }
-            val model = WeatherInfo(temp, current.getInt("weather_code"), max, min, fetchAqi(lat, lon))
+            // AQI/station failures must never break current weather or forecast
+            val aqi = try { fetchAqi(lat, lon) } catch (e: Exception) { -1 }
+            val model = WeatherInfo(temp, current.getInt("weather_code"), max, min, aqi)
             // «الان» از ایستگاه واقعی نزدیک شهر؛ مدل پیش‌بینی گاهی بارون
             // همین لحظه رو جا می‌اندازه (کرج، ۹ دی: مدل نیمه‌ابری، ایستگاه پیام بارون)
-            val station = fetchStation(lat, lon)
+            val station = try { fetchStation(lat, lon) } catch (e: Exception) { null }
             if (station == null) model else model.copy(temp = station.first, code = station.second)
         } catch (e: Exception) {
             null
@@ -125,8 +127,15 @@ object Weather {
 
     private fun isSnow(code: Int) = code in 71..77 || code in 85..86
 
-    /** The next 24 hours and the next 7 days. Call from a background thread. */
-    fun fetchForecast(lat: Double, lon: Double): Forecast? {
+    /** The next 24 hours and the next 7 days. Call from a background thread.
+     * Open-Meteo first; when it cannot answer (e.g. its daily limit on a
+     * shared carrier IP, HTTP 429) MET Norway is the independent fallback,
+     * so the forecast tab never dies with one source. */
+    fun fetchForecast(lat: Double, lon: Double): Forecast? =
+        try { fetchOpenMeteoForecast(lat, lon) } catch (e: Exception) { null }
+            ?: try { fetchMetForecast(lat, lon) } catch (e: Exception) { null }
+
+    private fun fetchOpenMeteoForecast(lat: Double, lon: Double): Forecast? {
         val url = "https://api.open-meteo.com/v1/forecast?latitude=" + coord(lat) +
             "&longitude=" + coord(lon) +
             "&current=apparent_temperature,relative_humidity_2m,wind_speed_10m" +
@@ -187,6 +196,88 @@ object Weather {
         }
     }
 
+    /** MET Norway symbol_code to the app's weather code. */
+    internal fun metCode(symbol: String): Int {
+        val s = symbol.lowercase(Locale.US)
+        return when {
+            s.contains("thunder") -> 95
+            s.contains("snow") || s.contains("sleet") -> 73
+            s.contains("heavyrain") -> 65
+            s.contains("rain") -> 63
+            s.contains("drizzle") -> 51
+            s.contains("fog") -> 45
+            s.startsWith("clearsky") -> 0
+            s.startsWith("fair") -> 1
+            s.startsWith("partlycloudy") -> 2
+            else -> 3
+        }
+    }
+
+    private fun fetchMetForecast(lat: Double, lon: Double): Forecast? {
+        val url = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=" +
+            coord(lat) + "&lon=" + coord(lon)
+        val body = IpLookup.httpGet(url, 150_000) ?: return null
+        return parseMetForecast(body, System.currentTimeMillis())
+    }
+
+    /** Parse MET Norway compact timeseries (UTC) into hours/days in device time. */
+    internal fun parseMetForecast(body: String, nowMs: Long): Forecast? {
+        return try {
+            val series = JSONObject(body).getJSONObject("properties").getJSONArray("timeseries")
+            val utc = java.util.TimeZone.getTimeZone("UTC")
+            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = utc }
+            val hours = ArrayList<HourPoint>()
+            // date label -> [max, min, middayCode, weekday]
+            val dayMap = LinkedHashMap<String, IntArray>()
+            var humidity: Int? = null
+            var wind: Int? = null
+            for (i in 0 until series.length()) {
+                val item = series.optJSONObject(i) ?: continue
+                val t = fmt.parse(item.optString("time"))?.time ?: continue
+                val data = item.optJSONObject("data") ?: continue
+                val details = data.optJSONObject("instant")?.optJSONObject("details") ?: continue
+                val temp = details.optDouble("air_temperature", Double.NaN)
+                if (temp.isNaN()) continue
+                val symbol = data.optJSONObject("next_1_hours")?.optJSONObject("summary")?.optString("symbol_code")
+                    ?: data.optJSONObject("next_6_hours")?.optJSONObject("summary")?.optString("symbol_code")
+                    ?: data.optJSONObject("next_12_hours")?.optJSONObject("summary")?.optString("symbol_code")
+                    ?: ""
+                val code = metCode(symbol)
+                val cal = java.util.Calendar.getInstance().apply { timeInMillis = t }
+                if (t + 3600_000L > nowMs && hours.size < 24) {
+                    if (humidity == null) {
+                        humidity = details.optDouble("relative_humidity", Double.NaN)
+                            .takeIf { !it.isNaN() }?.let { Math.round(it).toInt() }
+                        wind = details.optDouble("wind_speed", Double.NaN)
+                            .takeIf { !it.isNaN() }?.let { Math.round(it * 3.6).toInt() }
+                    }
+                    hours.add(HourPoint(
+                        String.format(Locale.US, "%02d:00", cal.get(java.util.Calendar.HOUR_OF_DAY)),
+                        Math.round(temp).toInt(), code,
+                    ))
+                }
+                if (t + 3600_000L > nowMs) {
+                    val label = String.format(Locale.US, "%02d/%02d",
+                        cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH))
+                    val r = Math.round(temp).toInt()
+                    val entry = dayMap[label]
+                    if (entry == null) {
+                        dayMap[label] = intArrayOf(r, r, code, cal.get(java.util.Calendar.DAY_OF_WEEK))
+                    } else {
+                        if (r > entry[0]) entry[0] = r
+                        if (r < entry[1]) entry[1] = r
+                        if (cal.get(java.util.Calendar.HOUR_OF_DAY) in 11..14) entry[2] = code
+                    }
+                }
+            }
+            val days = dayMap.entries.take(7).map { (label, e) -> DayPoint(e[3], label, e[2], e[0], e[1]) }
+            if (hours.isEmpty() && days.isEmpty()) null
+            else Forecast(hours, days, null, humidity, wind, null, null, null)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     /**
      * [fetchForecast] with failure backoff: after a failed attempt, calls for
      * the same place within [FAILURE_BACKOFF_MS] return null at once instead of
@@ -199,11 +290,47 @@ object Weather {
         val okKey = coordKey(lat, lon) + "_forecast_ok"
         val now = System.currentTimeMillis()
         val attempt = p.getLong(attemptKey, 0L)
-        if (attempt > p.getLong(okKey, 0L) && now - attempt in 0 until FAILURE_BACKOFF_MS) return null
+        // a failed attempt must not blank the tab: last good forecast wins
+        if (attempt > p.getLong(okKey, 0L) && now - attempt in 0 until FAILURE_BACKOFF_MS)
+            return cachedForecast(context, lat, lon)
         p.edit().putLong(attemptKey, now).apply()
-        val forecast = fetchForecast(lat, lon)
-        if (forecast != null) p.edit().putLong(okKey, System.currentTimeMillis()).apply()
-        forecast
+        val forecast = try { fetchForecast(lat, lon) } catch (e: Exception) { null }
+        if (forecast != null) {
+            p.edit().putLong(okKey, System.currentTimeMillis()).apply()
+            saveForecast(context, lat, lon, forecast)
+            forecast
+        } else cachedForecast(context, lat, lon)
+    }
+
+    private fun saveForecast(context: Context, lat: Double, lon: Double, f: Forecast) {
+        val hours = f.hours.joinToString(",") { "${it.label}:${it.temp}:${it.code}" }
+        val days = f.days.joinToString(",") { "${it.weekday}:${it.label}:${it.code}:${it.max}:${it.min}" }
+        val extra = listOf(f.feels, f.humidity, f.windKmh).joinToString(":") { it?.toString() ?: "" } +
+            ":" + (f.sunrise ?: "") + ":" + (f.sunset ?: "") + ":" + (f.uvMax?.toString() ?: "")
+        prefs(context).edit()
+            .putString(coordKey(lat, lon) + "_forecast", "$hours|$days|$extra")
+            .putLong(coordKey(lat, lon) + "_forecast_time", System.currentTimeMillis())
+            .apply()
+    }
+
+    /** Last good forecast for this place, however old, or null if never read. */
+    internal fun cachedForecast(context: Context, lat: Double, lon: Double): Forecast? {
+        val raw = prefs(context).getString(coordKey(lat, lon) + "_forecast", null) ?: return null
+        return try {
+            val parts = raw.split("|")
+            val hours = parts[0].split(",").filter { it.isNotEmpty() }.map {
+                val a = it.split(":"); HourPoint(a[0] + ":" + a[1], a[2].toInt(), a[3].toInt())
+            }
+            val days = parts[1].split(",").filter { it.isNotEmpty() }.map {
+                val a = it.split(":"); DayPoint(a[0].toInt(), a[1], a[2].toInt(), a[3].toInt(), a[4].toInt())
+            }
+            val e = parts.getOrNull(2)?.split(":") ?: emptyList()
+            Forecast(hours, days,
+                e.getOrNull(0)?.toIntOrNull(), e.getOrNull(1)?.toIntOrNull(), e.getOrNull(2)?.toIntOrNull(),
+                e.getOrNull(3)?.takeIf { it.isNotEmpty() }?.let { it + ":" + (e.getOrNull(4) ?: "") },
+                e.getOrNull(5)?.takeIf { it.isNotEmpty() }?.let { it + ":" + (e.getOrNull(6) ?: "") },
+                e.getOrNull(7)?.toDoubleOrNull())
+        } catch (e: Exception) { null }
     }
 
     /** Rain or snow in the next three hours: (1 rain / 2 snow, hours from now), or null for none (or when it cannot be read). */
@@ -380,7 +507,14 @@ object Weather {
                 if (cookie.isNotEmpty()) setRequestProperty("Cookie", cookie)
             }
             if (conn.responseCode != 200) null
-            else conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+            else conn.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                while (out.size() <= 2_000_000) {
+                    val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n)
+                }
+                out.toString("UTF-8")
+            }
         } catch (e: Exception) {
             null
         } finally {

@@ -769,12 +769,12 @@ object DetailDialogs {
                     14f, alpha = 0.9f,
                 ))
             }
-            if (cached.aqi >= 0) {
-                // real station AQI from aqms.doe.ir; unknown shows nothing here
-                head.addView(text(activity, activity.getString(R.string.weather_aqi, cached.aqi), 14f, alpha = 0.85f).apply {
-                    setPadding(0, dp(activity, 3), 0, 0)
-                })
-            }
+            // real station AQI from aqms.doe.ir; unknown is «—», never a model number
+            head.addView(text(
+                activity,
+                if (cached.aqi >= 0) activity.getString(R.string.weather_aqi, cached.aqi) else "آلودگی هوا —",
+                14f, alpha = 0.85f,
+            ).apply { setPadding(0, dp(activity, 3), 0, 0) })
             val age = ageText()
             if (age.isNotEmpty()) {
                 head.addView(text(activity, age, 12f, alpha = 0.85f).apply { setPadding(0, dp(activity, 6), 0, 0) })
