@@ -786,17 +786,6 @@ object Weather {
     }
 
     // ---------------------------------------------------------------- display
-    fun symbol(code: Int): String = when (code) {
-        0 -> "☀️"                                   // sun
-        1, 2 -> "⛅"                                      // sun behind cloud
-        3 -> "🌥️"                                   // cloud
-        45, 48 -> "🌫️"                        // fog
-        51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> "🌧️"  // rain
-        71, 73, 75, 77, 85, 86 -> "❄️"              // snow
-        95, 96, 99 -> "⛈️"                          // thunderstorm
-        else -> "🌥️"
-    }
-
     /** Transparent vector icon for a weather code; emoji cloud renders as a light square on Samsung dark mode. */
     fun iconRes(code: Int, night: Boolean = false): Int = when {
         night && code == 0 -> R.drawable.wx_moon
@@ -820,7 +809,10 @@ object Weather {
         else -> R.string.cond_cloudy
     }
 
-    fun format(info: WeatherInfo): String = symbol(info.code) + " " + Math.round(info.temp) + "°C"
+    /** Temperature only: the weather icon is the transparent vector beside it
+     *  (notification layouts), never the emoji, which Samsung dark mode draws
+     *  as a light square. */
+    fun format(info: WeatherInfo): String = Math.round(info.temp).toString() + "°C"
 
     /** "▲12° ▼3°": today's highest and lowest; empty when they are not known. */
     fun range(info: WeatherInfo): String = listOf(high(info), low(info)).filter { it.isNotEmpty() }.joinToString(" ")

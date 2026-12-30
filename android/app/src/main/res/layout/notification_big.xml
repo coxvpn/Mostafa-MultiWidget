@@ -10,19 +10,52 @@
     android:paddingTop="2dp"
     android:paddingBottom="2dp">
 
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+    <ImageView
+        android:id="@+id/notif_big_title_icon"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_marginEnd="4dp"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/notif_big_title"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
+        android:layout_weight="1"
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="1"
         android:textColor="@color/notif_text"
         android:textSize="16sp"
         android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/notif_big_line1_wrap"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+    <ImageView
+        android:id="@+id/notif_big_line1_icon"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginEnd="4dp"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/notif_big_line1"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
+        android:layout_weight="1"
         android:layout_height="wrap_content"
         android:autoSizeMaxTextSize="15sp"
         android:autoSizeMinTextSize="11sp"
@@ -34,11 +67,29 @@
         android:paddingBottom="1dp"
         android:textColor="@color/notif_dim"
         android:textSize="15sp"
+        android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/notif_big_line2_wrap"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+    <ImageView
+        android:id="@+id/notif_big_line2_icon"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginEnd="4dp"
+        android:scaleType="fitCenter"
         android:visibility="gone" />
 
     <TextView
         android:id="@+id/notif_big_line2"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
+        android:layout_weight="1"
         android:layout_height="wrap_content"
         android:autoSizeMaxTextSize="15sp"
         android:autoSizeMinTextSize="11sp"
@@ -50,11 +101,29 @@
         android:paddingBottom="1dp"
         android:textColor="@color/notif_dim"
         android:textSize="15sp"
+        android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/notif_big_line3_wrap"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+    <ImageView
+        android:id="@+id/notif_big_line3_icon"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginEnd="4dp"
+        android:scaleType="fitCenter"
         android:visibility="gone" />
 
     <TextView
         android:id="@+id/notif_big_line3"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
+        android:layout_weight="1"
         android:layout_height="wrap_content"
         android:autoSizeMaxTextSize="15sp"
         android:autoSizeMinTextSize="11sp"
@@ -66,11 +135,29 @@
         android:paddingBottom="1dp"
         android:textColor="@color/notif_dim"
         android:textSize="15sp"
+        android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/notif_big_line4_wrap"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+    <ImageView
+        android:id="@+id/notif_big_line4_icon"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginEnd="4dp"
+        android:scaleType="fitCenter"
         android:visibility="gone" />
 
     <TextView
         android:id="@+id/notif_big_line4"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
+        android:layout_weight="1"
         android:layout_height="wrap_content"
         android:autoSizeMaxTextSize="15sp"
         android:autoSizeMinTextSize="11sp"
@@ -82,11 +169,29 @@
         android:paddingBottom="1dp"
         android:textColor="@color/notif_dim"
         android:textSize="15sp"
+        android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/notif_big_line5_wrap"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+    <ImageView
+        android:id="@+id/notif_big_line5_icon"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginEnd="4dp"
+        android:scaleType="fitCenter"
         android:visibility="gone" />
 
     <TextView
         android:id="@+id/notif_big_line5"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
+        android:layout_weight="1"
         android:layout_height="wrap_content"
         android:autoSizeMaxTextSize="15sp"
         android:autoSizeMinTextSize="11sp"
@@ -98,11 +203,29 @@
         android:paddingBottom="1dp"
         android:textColor="@color/notif_dim"
         android:textSize="15sp"
+        android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/notif_big_line6_wrap"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+    <ImageView
+        android:id="@+id/notif_big_line6_icon"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginEnd="4dp"
+        android:scaleType="fitCenter"
         android:visibility="gone" />
 
     <TextView
         android:id="@+id/notif_big_line6"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
+        android:layout_weight="1"
         android:layout_height="wrap_content"
         android:autoSizeMaxTextSize="15sp"
         android:autoSizeMinTextSize="11sp"
@@ -114,11 +237,29 @@
         android:paddingBottom="1dp"
         android:textColor="@color/notif_dim"
         android:textSize="15sp"
+        android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/notif_big_line7_wrap"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+    <ImageView
+        android:id="@+id/notif_big_line7_icon"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginEnd="4dp"
+        android:scaleType="fitCenter"
         android:visibility="gone" />
 
     <TextView
         android:id="@+id/notif_big_line7"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
+        android:layout_weight="1"
         android:layout_height="wrap_content"
         android:autoSizeMaxTextSize="15sp"
         android:autoSizeMinTextSize="11sp"
@@ -130,11 +271,29 @@
         android:paddingBottom="1dp"
         android:textColor="@color/notif_dim"
         android:textSize="15sp"
+        android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/notif_big_line8_wrap"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+    <ImageView
+        android:id="@+id/notif_big_line8_icon"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginEnd="4dp"
+        android:scaleType="fitCenter"
         android:visibility="gone" />
 
     <TextView
         android:id="@+id/notif_big_line8"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
+        android:layout_weight="1"
         android:layout_height="wrap_content"
         android:autoSizeMaxTextSize="15sp"
         android:autoSizeMinTextSize="11sp"
@@ -147,4 +306,5 @@
         android:textColor="@color/notif_dim"
         android:textSize="15sp"
         android:visibility="gone" />
+    </LinearLayout>
 </LinearLayout>

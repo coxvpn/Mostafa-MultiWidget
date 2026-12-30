@@ -411,6 +411,20 @@ class SpeedService : Service() {
             (if (withAqi && !Prefs.noticeDate(this)) (Occasions.today()?.let { DOT + FSI + Occasions.sign(it) + PDI } ?: "") else "")
     }
 
+    /** Transparent vector weather icon for the notification layouts; the emoji
+     *  cloud renders as a light square on Samsung dark mode. 0 when no weather. */
+    private fun weatherIconRes(): Int {
+        val weather = Weather.cached(this) ?: return 0
+        val night = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY).let { it < 6 || it >= 18 }
+        return Weather.iconRes(weather.code, night)
+    }
+
+    private fun setWeatherIcon(view: RemoteViews, iconId: Int, key: String?) {
+        val res = if (key == "temp") weatherIconRes() else 0
+        view.setViewVisibility(iconId, if (res != 0) View.VISIBLE else View.GONE)
+        if (res != 0) view.setImageViewResource(iconId, res)
+    }
+
     /** The Persian part of the date line, made a little bigger in the expanded text. */
     private var datePersian = ""
 
@@ -502,6 +516,7 @@ class SpeedService : Service() {
         // jumps between small and large as traffic starts and stops
         val view = RemoteViews(packageName, R.layout.notification_collapsed_compact)
         val (textColor, _) = notifColors()
+        setWeatherIcon(view, R.id.notif_title_icon, titleKey)
         if (title.isNotBlank()) {
             view.setViewVisibility(R.id.notif_title, View.VISIBLE)
             view.setTextViewText(R.id.notif_title, bold(title))
@@ -516,16 +531,22 @@ class SpeedService : Service() {
         } else {
             // no speed right now: keep the row's height reserved (invisible, same
             // 14sp) so the lines below stay put instead of jumping up and down
+            view.setViewVisibility(R.id.notif_title_icon, View.GONE)
             view.setViewVisibility(R.id.notif_title, View.INVISIBLE)
             view.setTextViewText(R.id.notif_title, "0")
             view.setTextViewTextSize(R.id.notif_title, TypedValue.COMPLEX_UNIT_SP, 14f)
         }
         val cells = listOf(R.id.notif_item_tl, R.id.notif_item_tr, R.id.notif_item_bl, R.id.notif_item_br)
+        val wraps = listOf(R.id.notif_item_tl_wrap, R.id.notif_item_tr_wrap, R.id.notif_item_bl_wrap, R.id.notif_item_br_wrap)
+        val icons = listOf(R.id.notif_item_tl_icon, R.id.notif_item_tr_icon, R.id.notif_item_bl_icon, R.id.notif_item_br_icon)
         for ((index, cell) in cells.withIndex()) {
             val item = items.getOrNull(index)
             if (item == null) {
+                view.setViewVisibility(wraps[index], View.GONE)
                 view.setViewVisibility(cell, View.GONE)
             } else {
+                view.setViewVisibility(wraps[index], View.VISIBLE)
+                setWeatherIcon(view, icons[index], item.first)
                 val large = largeItem(item.first)
                 view.setTextViewText(cell, if (large) bold(item.second) else item.second)
                 view.setTextColor(cell, textColor)
@@ -548,21 +569,33 @@ class SpeedService : Service() {
      * Gregorian together) shrinks a little to fit whole instead of wrapping the
      * Gregorian day onto a line of its own.
      */
-    private fun bigView(bigTitle: String, expanded: String): RemoteViews {
+    private fun bigView(bigTitle: String, bigTitleKey: String, expanded: List<Pair<String, String>>): RemoteViews {
         val view = RemoteViews(packageName, R.layout.notification_big)
         val (textColor, dimColor) = notifColors()
+        setWeatherIcon(view, R.id.notif_big_title_icon, bigTitleKey)
         view.setTextColor(R.id.notif_big_title, textColor)
         view.setTextViewText(R.id.notif_big_title, bigTitle)
         val cells = listOf(
             R.id.notif_big_line1, R.id.notif_big_line2, R.id.notif_big_line3, R.id.notif_big_line4,
             R.id.notif_big_line5, R.id.notif_big_line6, R.id.notif_big_line7, R.id.notif_big_line8,
         )
-        val lines = expanded.split("\n").filter { it.isNotEmpty() }
+        val wraps = listOf(
+            R.id.notif_big_line1_wrap, R.id.notif_big_line2_wrap, R.id.notif_big_line3_wrap, R.id.notif_big_line4_wrap,
+            R.id.notif_big_line5_wrap, R.id.notif_big_line6_wrap, R.id.notif_big_line7_wrap, R.id.notif_big_line8_wrap,
+        )
+        val icons = listOf(
+            R.id.notif_big_line1_icon, R.id.notif_big_line2_icon, R.id.notif_big_line3_icon, R.id.notif_big_line4_icon,
+            R.id.notif_big_line5_icon, R.id.notif_big_line6_icon, R.id.notif_big_line7_icon, R.id.notif_big_line8_icon,
+        )
         for ((index, cell) in cells.withIndex()) {
-            val line = lines.getOrNull(index)
+            val item = expanded.getOrNull(index)
+            val line = item?.second
             if (line == null) {
+                view.setViewVisibility(wraps[index], View.GONE)
                 view.setViewVisibility(cell, View.GONE)
             } else {
+                view.setViewVisibility(wraps[index], View.VISIBLE)
+                setWeatherIcon(view, icons[index], item.first)
                 view.setViewVisibility(cell, View.VISIBLE)
                 view.setTextColor(cell, dimColor)
                 val styled = android.text.SpannableString(line)
@@ -608,7 +641,7 @@ class SpeedService : Service() {
         val titleKey: String
         val bigTitle: String
         val collapsedParts: List<Pair<String, String>>
-        val expandedLines: List<String>
+        val expandedLines: List<Pair<String, String>>
         if (speedOn) {
             // download and upload added together: one number
             // the unit never moves: the number is padded on the left with figure spaces (as wide as a digit)
@@ -626,7 +659,7 @@ class SpeedService : Service() {
             titleKey = "speed"
             bigTitle = title
             collapsedParts = shorts
-            expandedLines = longs.map { it.second }
+            expandedLines = longs
         } else if (longs.isNotEmpty()) {
             // no speed: the first line takes the title
             val first = longs.first().first
@@ -634,7 +667,7 @@ class SpeedService : Service() {
             titleKey = first
             bigTitle = longs.first().second
             collapsedParts = shorts.drop(if (shortOf(first).isEmpty()) 0 else 1)
-            expandedLines = longs.drop(1).map { it.second }
+            expandedLines = longs.drop(1)
         } else {
             title = getString(R.string.app_name)
             titleKey = "app"
@@ -656,7 +689,8 @@ class SpeedService : Service() {
         // the same two lines as plain text, for accessibility and anywhere the custom view is not shown
         val collapsed = collapsedItems.map { it.second }
             .chunked(2).joinToString("\n") { it.joinToString("\u2003\u2003") }
-        val expanded = (expandedLines + (if (merged) listOf(flagLine) else emptyList())).filter { it.isNotEmpty() }.joinToString("\n")
+        val expandedItems = (expandedLines + (if (merged) listOf("flag" to flagLine) else emptyList())).filter { it.second.isNotEmpty() }
+        val expanded = expandedItems.joinToString("\n") { it.second }
 
         // a small dot when a shown value (dollar/weather/IP) is over an hour old
         val stale = (Prefs.noticeRate(this) && IpWidget.rateStale(this)) ||
@@ -666,7 +700,7 @@ class SpeedService : Service() {
         val collapsedRv = collapsedView(shownTitle, titleKey, collapsedItems)
         // everything visible, for the repost-only-on-change check in render()
         lastBuiltKey = listOf(
-            shownTitle, titleKey, bigTitle, collapsed, expanded, codeCached(),
+            shownTitle, titleKey, bigTitle, collapsed, expanded, codeCached(), weatherIconRes().toString(),
             Prefs.iconStyle(this).toString(),
             if (Prefs.iconStyle(this) == STYLE_ALTERNATE) (System.currentTimeMillis() / 3000L % 2L).toString() else "",
             notifColors().first.toString(),
@@ -692,7 +726,7 @@ class SpeedService : Service() {
             .setContentIntent(open())
         if (expanded.isNotEmpty()) {
             builder.setContentText(collapsed)
-            builder.setCustomBigContentView(bigView(bigTitle, expanded))
+            builder.setCustomBigContentView(bigView(bigTitle, if (speedOn) "speed" else titleKey, expandedItems))
         }
         return builder.build()
     }

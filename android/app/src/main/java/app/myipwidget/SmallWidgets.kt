@@ -119,6 +119,9 @@ abstract class SmallWidgetProvider(private val kind: Int) : AppWidgetProvider() 
                     var city = if (WidgetPrefs.has(context, widgetId)) WidgetPrefs.cityName(context, widgetId) else Prefs.cityLabel(context)
                     if (city.length > 22) city = city.split("-", "،", ",").first().trim()
                     views.setTextViewText(R.id.small_title, city)
+                    // transparent vector icon, never the emoji (light square on Samsung dark mode)
+                    views.setViewVisibility(R.id.small_icon, if (weather != null) View.VISIBLE else View.GONE)
+                    if (weather != null) views.setImageViewResource(R.id.small_icon, Weather.iconRes(weather.code, night))
                     views.setTextViewText(
                         R.id.small_value,
                         if (weather != null) Math.round(weather.temp).toString() + "°" else "…",

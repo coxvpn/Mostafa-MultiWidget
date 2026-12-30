@@ -205,7 +205,7 @@
     <TextView android:id="@+id/tile_calendar_sub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:gravity="center" android:maxLines="1" android:textSize="12sp" android:alpha="0.88"/>
   </LinearLayout>
   <LinearLayout android:id="@+id/tile_weather_bottom" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="10dp" android:background="@drawable/card_bg" android:elevation="3dp" android:orientation="vertical" android:gravity="center" android:padding="12dp" android:clickable="true" android:focusable="true" android:foreground="?android:attr/selectableItemBackground">
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🌤️" android:textSize="22sp"/>
+    <ImageView android:layout_width="28dp" android:layout_height="28dp" android:scaleType="fitCenter" android:src="@drawable/wx_partly"/>
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="@string/tile_weather" android:textSize="15sp" android:textStyle="bold"/>
     <TextView android:id="@+id/tile_weather_sub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:gravity="center" android:maxLines="1" android:textSize="12sp" android:alpha="0.88"/>
   </LinearLayout>
