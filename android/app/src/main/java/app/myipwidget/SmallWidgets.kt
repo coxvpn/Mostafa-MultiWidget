@@ -116,10 +116,9 @@ abstract class SmallWidgetProvider(private val kind: Int) : AppWidgetProvider() 
                         if (lat != null && lon != null) Weather.cachedFor(context, lat, lon) else Weather.cached(context)
                     } else Weather.cached(context)
                     val night = Calendar.getInstance().get(Calendar.HOUR_OF_DAY).let { it < 6 || it >= 18 }
-                    val symbol = if (weather == null) "" else if (night && weather.code == 0) "🌙" else Weather.symbol(weather.code)
                     var city = if (WidgetPrefs.has(context, widgetId)) WidgetPrefs.cityName(context, widgetId) else Prefs.cityLabel(context)
                     if (city.length > 22) city = city.split("-", "،", ",").first().trim()
-                    views.setTextViewText(R.id.small_title, symbol + " " + city)
+                    views.setTextViewText(R.id.small_title, city)
                     views.setTextViewText(
                         R.id.small_value,
                         if (weather != null) Math.round(weather.temp).toString() + "°" else "…",

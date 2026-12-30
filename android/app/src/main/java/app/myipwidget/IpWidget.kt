@@ -521,17 +521,14 @@ class IpWidget : AppWidgetProvider() {
 
             // temperature, high / low, air quality
             views.setViewVisibility(R.id.weather_box, if (showWeather) View.VISIBLE else if (styled) View.GONE else View.INVISIBLE)
-            if (styled) {
-                val night = Calendar.getInstance().get(Calendar.HOUR_OF_DAY).let { it < 6 || it >= 18 }
-                val code = weather?.code ?: 0
-                views.setViewVisibility(R.id.sun, if (weather == null) View.INVISIBLE else View.VISIBLE)
-                if (weather != null) views.setImageViewResource(R.id.sun, Weather.iconRes(code, night))
-                // the tile's colour follows the weather
-                if (!plainWeather) views.setInt(R.id.weather_box, "setBackgroundResource", skyTile(code, night))
-                views.setTextViewText(R.id.weather, if (weather != null) Math.round(weather.temp).toString() + "\u00B0" else "\u2026")
-            } else {
-                views.setTextViewText(R.id.weather, if (weather != null) Weather.format(weather) else "\u2026")
-            }
+            // every layout, plain included, uses the transparent vector icon:
+            // the emoji cloud renders as a light square on Samsung dark mode
+            val night = Calendar.getInstance().get(Calendar.HOUR_OF_DAY).let { it < 6 || it >= 18 }
+            val code = weather?.code ?: 0
+            views.setViewVisibility(R.id.sun, if (weather == null) View.INVISIBLE else View.VISIBLE)
+            if (weather != null) views.setImageViewResource(R.id.sun, Weather.iconRes(code, night))
+            if (styled && !plainWeather) views.setInt(R.id.weather_box, "setBackgroundResource", skyTile(code, night))
+            views.setTextViewText(R.id.weather, if (weather != null) Math.round(weather.temp).toString() + if (styled) "\u00B0" else "\u00B0C" else "\u2026")
             // the city name with its province next to the air quality (a very long one is cut to its first part)
             var city = if (WidgetPrefs.has(context, widgetId)) WidgetPrefs.cityName(context, widgetId) else Prefs.cityLabel(context)
             if (city.length > 22) city = city.split("-", "\u060C", ",").first().trim()
