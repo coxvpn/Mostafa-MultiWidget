@@ -1154,7 +1154,7 @@ class MainActivity : Activity() {
                 } else {
                     // سامانه ملی نرسید (مثلاً VPN روشن): «—» به‌جای عدد تقریبی
                     visibility = View.VISIBLE
-                    text = "آلودگی هوا —"
+                    text = "آلودگی هوا —" + if (Weather.aqiDiag.isEmpty()) "" else " (" + Weather.aqiDiag + ")"
                     setBackgroundResource(R.drawable.aqi_bg_1)
                     setTextColor(0xFF222222.toInt())
                 }

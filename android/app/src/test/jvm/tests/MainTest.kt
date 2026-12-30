@@ -303,6 +303,12 @@ private fun testWeatherRules() {
     // aqms.doe.ir: nearest real station wins; unknown stays unknown («—»)
     val aqmsBody = """{"T":"x","D":[{"R":"کرج","Lat":35.83,"Lng":50.97,"AQI":163},{"R":"تهران","Lat":35.69,"Lng":51.39,"AQI":120}]}"""
     checkEq("aqms nearest station aqi", 163, Weather.parseAqms(aqmsBody, 35.84, 50.94)?.second)
+    checkEq("aqms string fields", 131, Weather.parseAqms(
+        """{"D":[{"R":"کرج","Lat":"35.83","Lng":"50.97","AQI":"۱۳۱"}]}""", 35.84, 50.94)?.second)
+    checkEq("aqms coord string", 112, Weather.parseAqms(
+        """{"Data":[{"Region_Fa":"کرج","Location":"35.83,50.97","Index":112}]}""", 35.84, 50.94)?.second)
+    checkEq("aqms bare array", 102, Weather.parseAqms(
+        """[{"X":50.97,"Y":35.83,"A":102}]""", 35.84, 50.94)?.second)
     checkEq("aqms empty body", null, Weather.parseAqms("{}", 35.84, 50.94))
     checkEq("aqms garbage body", null, Weather.parseAqms("not json", 35.84, 50.94))
 

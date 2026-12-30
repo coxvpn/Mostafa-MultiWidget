@@ -463,58 +463,83 @@ object Weather {
      * (aqms.doe.ir). از خارج ایران جواب نمی‌ده (VPN روشن = قطع)، و طبق
      * خواسته کاربر در اون حالت عدد مدل نشون داده نمی‌شه: -1 یعنی «—».
      */
+    // آخرین مرحله خطای آلودگی، برای تشخیص روی گوشی (بدون عدد ساختگی)
+    @Volatile var aqiDiag: String = ""
+
     private fun fetchAqi(lat: Double, lon: Double): Int {
-        // اول کوکی نشست از خود سایت، بعد داده ایستگاه‌ها (دو بخش کشور)
-        val cookie = aqmsCookie() ?: return -1
+        // دقیقاً مثل کتابخانه aqms-iran: اول کوکی نشست از LoadAQIMap? ،
+        // بعد GET دو بخش کشور. سرور کند است؛ تایم‌اوت ۵ ثانیه‌ای قبلی
+        // روی اینترنت ایران قبل از جواب قطع می‌شد.
+        val cookie = aqmsCookie()
         var best: Pair<Double, Int>? = null
+        var sawBody = false
         for (id in intArrayOf(1, 2)) {
             val body = aqmsGet("https://aqms.doe.ir/Home/LoadAQIMap?id=$id", cookie) ?: continue
+            sawBody = true
             val found = parseAqms(body, lat, lon) ?: continue
             if (best == null || found.first < best.first) best = found
         }
-        // ایستگاه خیلی دور یعنی شهر ایستگاه نداره؛ عدد شهر دیگه نشون نده
+        if (best == null) {
+            // مسیر دوم کتابخانه: POST منطقه‌ها با تاریخ شمسی همین ساعت
+            val body = aqmsRegionPost(cookie)
+            if (body != null) { sawBody = true; best = parseAqms(body, lat, lon) }
+        }
+        aqiDiag = when {
+            best == null && !sawBody -> "سامانه ملی جواب نداد"
+            best == null -> "پاسخ سامانه خوانده نشد"
+            best.first > 60.0 -> "ایستگاه نزدیک نیست (${best.first.toInt()} کیلومتر)"
+            else -> ""
+        }
         return if (best != null && best.first <= 60.0) best.second else -1
     }
 
-    private fun aqmsCookie(): String? {
+    private fun aqmsHeaders(conn: java.net.HttpURLConnection, cookie: String) {
+        conn.connectTimeout = 15000; conn.readTimeout = 20000; conn.useCaches = false
+        conn.setRequestProperty("User-Agent",
+            "Mozilla/5.0 (X11; Linux x86_64; rv:147.0) Gecko/20100101 Firefox/147.0")
+        conn.setRequestProperty("Accept", "application/json, text/javascript, */*; q=0.01")
+        conn.setRequestProperty("Accept-Language", "fa-IR,fa;q=0.9,en;q=0.8")
+        conn.setRequestProperty("Referer", "https://aqms.doe.ir/")
+        val all = if (cookie.isEmpty()) "AspxAutoDetectCookieSupport=1"
+            else "$cookie; AspxAutoDetectCookieSupport=1"
+        conn.setRequestProperty("Cookie", all)
+    }
+
+    private fun aqmsCookie(): String {
         var conn: java.net.HttpURLConnection? = null
         return try {
             conn = (java.net.URL("https://aqms.doe.ir/Home/LoadAQIMap?")
-                .openConnection() as java.net.HttpURLConnection).apply {
-                connectTimeout = 5000; readTimeout = 5000; useCaches = false
-                setRequestProperty("Connection", "close")
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) Mostafa-MultiWidget")
-            }
+                .openConnection() as java.net.HttpURLConnection).apply { aqmsHeaders(this, "") }
             conn.responseCode
-            val cookies = conn.headerFields["Set-Cookie"] ?: return ""
+            // نام هدر ممکن است با حروف کوچک برگردد
+            val cookies = conn.headerFields.entries
+                .firstOrNull { it.key?.equals("Set-Cookie", true) == true }?.value ?: return ""
             cookies.joinToString("; ") { it.substringBefore(';') }
         } catch (e: Exception) {
-            null
+            ""
         } finally {
             conn?.disconnect()
+        }
+    }
+
+    private fun aqmsRead(conn: java.net.HttpURLConnection): String? {
+        if (conn.responseCode != 200) return null
+        return conn.inputStream.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            while (out.size() <= 4_000_000) {
+                val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n)
+            }
+            out.toString("UTF-8")
         }
     }
 
     private fun aqmsGet(url: String, cookie: String): String? {
         var conn: java.net.HttpURLConnection? = null
         return try {
-            conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-                connectTimeout = 5000; readTimeout = 5000; useCaches = false
-                setRequestProperty("Connection", "close")
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) Mostafa-MultiWidget")
-                setRequestProperty("Accept", "application/json, text/javascript, */*; q=0.01")
-                setRequestProperty("X-Requested-With", "XMLHttpRequest")
-                if (cookie.isNotEmpty()) setRequestProperty("Cookie", cookie)
-            }
-            if (conn.responseCode != 200) null
-            else conn.inputStream.use { input ->
-                val out = java.io.ByteArrayOutputStream()
-                val buf = ByteArray(8192)
-                while (out.size() <= 2_000_000) {
-                    val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n)
-                }
-                out.toString("UTF-8")
-            }
+            conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection)
+                .apply { aqmsHeaders(this, cookie) }
+            aqmsRead(conn)
         } catch (e: Exception) {
             null
         } finally {
@@ -522,15 +547,60 @@ object Weather {
         }
     }
 
+    /** POST /Home/GetAQIDataByRegion/ مثل کتابخانه: Date شمسی + type=2 */
+    private fun aqmsRegionPost(cookie: String): String? {
+        var conn: java.net.HttpURLConnection? = null
+        return try {
+            val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Tehran"))
+            val date = PersianDate.fromGregorian(
+                cal.get(java.util.Calendar.YEAR),
+                cal.get(java.util.Calendar.MONTH) + 1,
+                cal.get(java.util.Calendar.DAY_OF_MONTH),
+            )
+            val payload = "Date=" + String.format(
+                Locale.US, "%04d/%02d/%02d+%02d:00",
+                date.first, date.second, date.third, cal.get(java.util.Calendar.HOUR_OF_DAY),
+            ) + "&type=2"
+            conn = (java.net.URL("https://aqms.doe.ir/Home/GetAQIDataByRegion/")
+                .openConnection() as java.net.HttpURLConnection).apply {
+                aqmsHeaders(this, cookie)
+                requestMethod = "POST"; doOutput = true
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                setRequestProperty("X-Requested-With", "XMLHttpRequest")
+                setRequestProperty("Origin", "https://aqms.doe.ir")
+            }
+            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            aqmsRead(conn)
+        } catch (e: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /** عدد از مقدار JSON: عددی یا رشته‌ای، با رقم فارسی/عربی هم. */
+    private fun aqmsNum(item: JSONObject, key: String): Double {
+        val t = item.optString(key).trim()
+            .map { c -> when (c) { in '\u06F0'..'\u06F9' -> '0' + (c - '\u06F0'); in '\u0660'..'\u0669' -> '0' + (c - '\u0660'); else -> c } }
+            .joinToString("")
+        return t.toDoubleOrNull() ?: Double.NaN
+    }
+
     /**
      * نزدیک‌ترین ایستگاه به شهر از پاسخ سامانه: (فاصله کیلومتر، شاخص).
      * نام فیلدها مستند نیست، پس دفاعی خوانده می‌شه: مختصات از فیلدهای
-     * lat/lng یا هر عدد اعشاری در محدوده ایران، شاخص از فیلد AQI/Index.
+     * lat/lng/X/Y یا هر عدد اعشاری در محدوده ایران، شاخص از فیلد AQI/Index.
      */
     internal fun parseAqms(body: String, lat: Double, lon: Double): Pair<Double, Int>? {
         return try {
-            val root = JSONObject(body)
-            val data = root.optJSONArray("D") ?: root.optJSONArray("Data") ?: return null
+            val trimmed = body.trim().trimStart('﻿')
+            val data: org.json.JSONArray = if (trimmed.startsWith("[")) {
+                org.json.JSONArray(trimmed)
+            } else {
+                val root = JSONObject(trimmed)
+                root.optJSONArray("D") ?: root.optJSONArray("Data")
+                    ?: root.optJSONArray("data") ?: return null
+            }
             var best: Pair<Double, Int>? = null
             for (i in 0 until data.length()) {
                 val item = data.optJSONObject(i) ?: continue
@@ -541,20 +611,31 @@ object Weather {
                 while (keys.hasNext()) {
                     val key = keys.next()
                     val lower = key.lowercase(Locale.US)
-                    val value = item.optDouble(key, Double.NaN)
+                    // مختصات گاهی یک رشته «lat,lng» است
+                    val raw = item.optString(key)
+                    if ((lower.contains("lat") || lower.contains("lng") || lower.contains("lon") ||
+                            lower.contains("coord") || lower.contains("loc")) && raw.contains(',')) {
+                        val parts = raw.split(',').mapNotNull { it.trim().toDoubleOrNull() }
+                        for (v in parts) {
+                            if (sLat.isNaN() && v in 24.0..40.0) sLat = v
+                            else if (sLon.isNaN() && v in 44.0..64.0) sLon = v
+                        }
+                        continue
+                    }
+                    val value = aqmsNum(item, key)
                     if (value.isNaN()) continue
                     when {
                         lower.contains("lat") || key == "Y" -> sLat = value
                         lower.contains("lng") || lower.contains("lon") || key == "X" -> sLon = value
-                        lower.contains("aqi") || lower == "index" || key == "A" || key == "I" ->
-                            if (value in 0.0..500.0) aqi = Math.round(value).toInt()
+                        lower.contains("aqi") || lower == "index" || lower == "psi" ||
+                            key == "A" || key == "I" || key == "V" ->
+                            if (value in 1.0..500.0) aqi = Math.round(value).toInt()
                     }
                 }
                 if (sLat.isNaN() || sLon.isNaN()) {
-                    // مختصات با نام دیگه: عدد اعشاری در محدوده ایران
                     val k2 = item.keys()
                     while (k2.hasNext()) {
-                        val v = item.optDouble(k2.next(), Double.NaN)
+                        val v = aqmsNum(item, k2.next())
                         if (v.isNaN() || v == Math.floor(v)) continue
                         if (sLat.isNaN() && v in 24.0..40.0) sLat = v
                         else if (sLon.isNaN() && v in 44.0..64.0) sLon = v
